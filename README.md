@@ -16,8 +16,10 @@ groups of channels or DCAs in one tap, with state shown live from the console.
 
 StageDeck is a **small hobby project, built for my own theatre setup**. It is only developed
 **every now and then**, so expect slow replies. Ideas, bug reports and pull requests are welcome.
-**If you want to contribute regularly, you are very welcome to become a maintainer** – just open an
-issue or a PR and say hello.
+
+**Want to take it over?** If you would like to run this project yourself, I am happy to hand it over
+(repository, releases, everything) – just open an issue and let's talk. Contributing regularly is
+also welcome; no formalities.
 
 ## Status: Phase 1 (MVP)
 
