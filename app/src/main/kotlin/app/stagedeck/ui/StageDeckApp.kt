@@ -19,8 +19,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -133,37 +137,25 @@ private fun DeckScreen(vm: MainViewModel) {
             TextButton({ vm.disconnect() }) { Text("Trennen") }
         }
         Spacer(Modifier.height(8.dp))
-        LazyVerticalGrid(
-            GridCells.Fixed(deck.columns),
-            Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(deck.buttons, key = { it.id }) { b ->
-                ButtonTile(b, statuses[b.id] ?: ButtonStatus.UNKNOWN, editing) {
-                    if (editing) { editor = b; editorIsNew = false }
-                    else { haptic.performHapticFeedback(HapticFeedbackType.LongPress); vm.press(b) }
-                }
-            }
-            if (editing) item {
-                Box(
-                    Modifier.fillMaxWidth().aspectRatio(1.6f).clip(RoundedCornerShape(20.dp))
-                        .border(2.dp, Color(0xFF3A3A40), RoundedCornerShape(20.dp)).clickable {
-                            editor = DeckButton(vm.newId(), "Neu", actions = listOf(MuteAction(listOf(ChannelSet(ChannelType.LINE, "1")))))
-                            editorIsNew = true
-                        },
-                    contentAlignment = Alignment.Center,
-                ) { Text("+ Taste", fontSize = 22.sp, color = Color.Gray) }
-            }
-        }
+        if (editing) Text(
+            "Lange auf eine Taste drücken und ziehen zum Verschieben · ↔ ändert die Breite · Antippen zum Bearbeiten",
+            fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(bottom = 6.dp),
+        )
+        DeckGrid(
+            deck, statuses, editing,
+            onPress = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); vm.press(it) },
+            onEdit = { editor = it; editorIsNew = false },
+            onResize = { vm.upsertButton(deck.id, it.copy(span = deck.spanOf(it) % deck.columns + 1)) },
+            onAdd = { editor = DeckButton(vm.newId(), "Neu", actions = listOf(MuteAction(listOf(ChannelSet(ChannelType.LINE, "1"))))); editorIsNew = true },
+            onReorder = { vm.reorderButtons(deck.id, it) },
+        )
     }
 
     editor?.let { b ->
         ButtonEditor(
-            initial = b, isNew = editorIsNew, mixer = vm.mixer.value, // snapshot when opened; editor needs only names
+            initial = b, isNew = editorIsNew, mixer = vm.mixer.value, maxSpan = deck.columns, // snapshot when opened; editor needs only names
             onSave = { vm.upsertButton(deck.id, it); editor = null },
             onDelete = { vm.deleteButton(deck.id, b.id); editor = null },
-            onMove = { vm.moveButton(deck.id, b.id, it) },
             onDismiss = { editor = null },
         )
     }
@@ -173,6 +165,49 @@ private fun DeckScreen(vm: MainViewModel) {
         onDelete = { vm.deleteDeck(deck.id); deckId = config.decks.first { it.id != deck.id }.id; deckSettings = false },
         onDismiss = { deckSettings = false },
     )
+}
+
+@Composable
+internal fun DeckGrid(
+    deck: Deck, statuses: Map<String, ButtonStatus>, editing: Boolean,
+    onPress: (DeckButton) -> Unit, onEdit: (DeckButton) -> Unit, onResize: (DeckButton) -> Unit,
+    onAdd: () -> Unit, onReorder: (List<String>) -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    // Order while dragging lives here; it is saved once the finger lifts.
+    var items by remember(deck.buttons) { mutableStateOf(deck.buttons) }
+    val gridState = rememberLazyGridState()
+    val reorder = rememberReorderableLazyGridState(gridState) { from, to ->
+        items = items.toMutableList().apply { add(to.index, removeAt(from.index)) }
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+    val gap = 12.dp
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val cellW = (maxWidth - gap * (deck.columns - 1)) / deck.columns
+        val tileH = minOf(cellW / 1.6f, 200.dp) // same height for every tile, so wide tiles line up in rows
+        LazyVerticalGrid(
+            GridCells.Fixed(deck.columns), Modifier.fillMaxSize(), state = gridState,
+            horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap),
+        ) {
+            items(items, key = { it.id }, span = { GridItemSpan(deck.spanOf(it)) }) { b ->
+                ReorderableItem(reorder, key = b.id, enabled = editing) { dragging ->
+                    ButtonTile(
+                        b, statuses[b.id] ?: ButtonStatus.UNKNOWN, editing, dragging, deck.spanOf(b), tileH,
+                        dragModifier = if (editing) Modifier.longPressDraggableHandle(onDragStopped = { onReorder(items.map { it.id }) }) else Modifier,
+                        onResize = { onResize(b) },
+                        onClick = { if (editing) onEdit(b) else onPress(b) },
+                    )
+                }
+            }
+            if (editing) item {
+                Box(
+                    Modifier.fillMaxWidth().height(tileH).clip(RoundedCornerShape(20.dp))
+                        .border(2.dp, Color(0xFF3A3A40), RoundedCornerShape(20.dp)).clickable(onClick = onAdd),
+                    contentAlignment = Alignment.Center,
+                ) { Text("+ Taste", fontSize = 22.sp, color = Color.Gray) }
+            }
+        }
+    }
 }
 
 @Composable
@@ -204,12 +239,15 @@ private fun caption(b: DeckButton, s: ButtonStatus): String {
 }
 
 @Composable
-private fun ButtonTile(b: DeckButton, status: ButtonStatus, editing: Boolean, onClick: () -> Unit) {
+private fun ButtonTile(
+    b: DeckButton, status: ButtonStatus, editing: Boolean, dragging: Boolean, span: Int, height: androidx.compose.ui.unit.Dp,
+    dragModifier: Modifier, onResize: () -> Unit, onClick: () -> Unit,
+) {
     val base = Color(b.color.toInt())
     val shape = RoundedCornerShape(20.dp)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.94f else 1f, spring(stiffness = Spring.StiffnessMedium), label = "press")
+    val scale by animateFloatAsState(if (dragging) 1.06f else if (pressed) 0.94f else 1f, spring(stiffness = Spring.StiffnessMedium), label = "press")
 
     val top by animateColorAsState(
         when (status) {
@@ -240,7 +278,7 @@ private fun ButtonTile(b: DeckButton, status: ButtonStatus, editing: Boolean, on
     val lit = status == ButtonStatus.ON || status == ButtonStatus.PARTIAL
 
     Box(
-        Modifier.fillMaxWidth().aspectRatio(1.6f).graphicsLayer { scaleX = scale; scaleY = scale }
+        dragModifier.fillMaxWidth().height(height).graphicsLayer { scaleX = scale; scaleY = scale }
             .then(if (glow) Modifier.shadow(20.dp, shape, ambientColor = base, spotColor = base) else Modifier)
             .clip(shape)
             .background(Brush.verticalGradient(listOf(top, bottom)))
@@ -263,6 +301,11 @@ private fun ButtonTile(b: DeckButton, status: ButtonStatus, editing: Boolean, on
                 modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = if (lit) 0.25f else 0.35f)).padding(horizontal = 12.dp, vertical = 3.dp),
             )
         }
+        if (editing) Text(
+            "↔ $span", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp).clip(RoundedCornerShape(50))
+                .background(Color.Black.copy(alpha = 0.45f)).clickable(onClick = onResize).padding(horizontal = 12.dp, vertical = 6.dp),
+        )
         if (editing) Text("✎", fontSize = 18.sp, color = Color.White.copy(alpha = 0.8f), modifier = Modifier.align(Alignment.TopEnd).padding(12.dp))
     }
 }

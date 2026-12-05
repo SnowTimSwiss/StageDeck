@@ -152,14 +152,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         cfg.copy(decks = cfg.decks.map { d -> if (d.id == deckId) d.copy(buttons = d.buttons.filterNot { it.id == buttonId }) else d })
     }
 
-    fun moveButton(deckId: String, buttonId: String, delta: Int) = edit { cfg ->
-        cfg.copy(decks = cfg.decks.map { d ->
-            if (d.id != deckId) return@map d
-            val i = d.buttons.indexOfFirst { it.id == buttonId }
-            val j = i + delta
-            if (i < 0 || j !in d.buttons.indices) return@map d
-            val l = d.buttons.toMutableList(); l.add(j, l.removeAt(i)); d.copy(buttons = l)
-        })
+    fun reorderButtons(deckId: String, ids: List<String>) = edit { cfg ->
+        cfg.copy(decks = cfg.decks.map { if (it.id == deckId) it.reordered(ids) else it })
     }
 
     fun updateDeck(deckId: String, name: String, columns: Int) = edit { cfg ->

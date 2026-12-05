@@ -83,4 +83,56 @@ class ClientE2eTest {
             client.stop(); scope.cancel(); server.close(); serverJob.cancel()
         }
     }
+
+    @Test fun reconnectsQuicklyWhenConsoleDropsTheConnection() = runBlocking {
+        val server = ServerSocket(0)
+        val accepts = java.util.concurrent.atomic.AtomicInteger()
+        val serverJob = launch(Dispatchers.IO) {
+            while (isActive) { runCatching { server.accept().close(); accepts.incrementAndGet() } }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val client = UcClient("127.0.0.1", server.localPort, scope)
+        client.start()
+        try {
+            // backoff is 0.5s, 1s, 2s ... so 3 connects take ~3.5s; a spin-until-timeout bug would need >10s
+            withTimeout(6000) { while (accepts.get() < 3) delay(50) }
+            assertEquals(ConnectionStatus.DISCONNECTED, client.status.value.takeIf { it != ConnectionStatus.CONNECTING } ?: ConnectionStatus.DISCONNECTED)
+        } finally {
+            client.stop(); scope.cancel(); server.close(); serverJob.cancel()
+        }
+    }
+
+    @Test fun sceneRecallSendsRestorePresetJson() = runBlocking {
+        val server = ServerSocket(0)
+        val received = LinkedBlockingQueue<Packet>()
+        val serverJob = launch(Dispatchers.IO) {
+            server.accept().use { s ->
+                val frames = FrameReader(); val buf = ByteArray(4096)
+                while (isActive) { val n = s.getInputStream().read(buf); if (n < 0) break; frames.feed(buf, n) { received.add(it) } }
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val client = UcClient("127.0.0.1", server.localPort, scope)
+        client.start()
+        try {
+            delay(300)
+            client.recallScene("01.Show.proj", "02.Akt1.scn")
+            var json: String? = null
+            val deadline = System.currentTimeMillis() + 3000
+            while (json == null && System.currentTimeMillis() < deadline) {
+                val p = withContext(Dispatchers.IO) { received.poll(300, java.util.concurrent.TimeUnit.MILLISECONDS) } ?: continue
+                if (p.code != "JM") continue
+                val text = String(p.data, 4, p.data.size - 4)
+                if (text.contains("RestorePreset")) {
+                    json = text
+                    // the 2-byte length prefix must equal the JSON byte length
+                    assertEquals(text.toByteArray().size, (p.data[0].toInt() and 0xFF) or ((p.data[1].toInt() and 0xFF) shl 8))
+                }
+            }
+            assertNotNull(json)
+            assertTrue(json.contains("\"presetFile\": \"presets/proj/01.Show.proj/02.Akt1.scn\""))
+        } finally {
+            client.stop(); scope.cancel(); server.close(); serverJob.cancel()
+        }
+    }
 }

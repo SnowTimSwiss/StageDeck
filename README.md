@@ -12,11 +12,18 @@ groups of channels or DCAs in one tap, with state shown live from the console.
 > **Built with heavy AI assistance** – see [AI_DISCLOSURE.md](AI_DISCLOSURE.md).
 > **Not yet tested on real hardware.** Test before any live show.
 
+## About this project
+
+StageDeck is a **small hobby project, built for my own theatre setup**. It is only developed
+**every now and then**, so expect slow replies. Ideas, bug reports and pull requests are welcome.
+**If you want to contribute regularly, you are very welcome to become a maintainer** – just open an
+issue or a PR and say hello.
+
 ## Status: Phase 1 (MVP)
 
 - Auto-discovery of the console (UDP broadcast, port 47809) and manual IP
 - Live mute state and channel names from the console (changes on the desk show up immediately)
-- Configurable button grids, several pages
+- Configurable button grids, several pages; **drag & drop** to arrange and **resizable** (wide) buttons
   - one button = any set of channels/DCAs, e.g. `5, 15, 20-25`
   - toggle / always-mute / always-unmute, several actions per button (macros)
   - recall a scene (project + scene file name)
@@ -39,7 +46,7 @@ Min Android 8.0 (API 26). Works on LineageOS.
 ## Build
 
 ```bash
-./gradlew :core:test          # protocol + logic tests
+./gradlew test                # protocol, logic and UI tests (no device needed)
 ./gradlew :app:assembleDebug  # APK in app/build/outputs/apk/debug/
 ```
 
@@ -65,5 +72,5 @@ to mobile data when the mixer network has no internet.
 
 ## Credits
 
-Protocol knowledge from [`featherbear/presonus-studiolive-api`](https://github.com/featherbear/presonus-studiolive-api) (`package.json` declares MIT – verify).
-Licensed under the terms in [LICENSE](LICENSE).
+Protocol knowledge from [`featherbear/presonus-studiolive-api`](https://github.com/featherbear/presonus-studiolive-api) (its `package.json` declares MIT – verify).
+Licensed under the [MIT License](LICENSE). Dependencies (Kotlin, Jetpack Compose, kotlinx, Reorderable) are Apache-2.0.

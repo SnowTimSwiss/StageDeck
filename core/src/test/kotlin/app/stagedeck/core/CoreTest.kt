@@ -145,4 +145,22 @@ class CoreTest {
         assertEquals(DeckConfig.default(), repo.load())
         assertTrue(java.io.File(dir, "decks.json.bad").exists())
     }
+
+    @Test fun reorderAndSpan() {
+        val a = DeckButton("a", "A"); val b = DeckButton("b", "B", span = 2); val c = DeckButton("c", "C")
+        val deck = Deck("d", "D", columns = 3, buttons = listOf(a, b, c))
+        assertEquals(listOf("c", "a", "b"), deck.reordered(listOf("c", "a")).buttons.map { it.id }) // unlisted keep place at end
+        assertEquals(listOf("b", "a", "c"), deck.reordered(listOf("b", "zzz", "a", "c", "b")).buttons.map { it.id })
+        assertEquals(2, deck.spanOf(b)); assertEquals(1, deck.spanOf(a))
+        assertEquals(3, deck.copy(columns = 3).spanOf(b.copy(span = 9))) // never wider than the grid
+        assertEquals(1, deck.spanOf(b.copy(span = 0)))
+    }
+
+    @Test fun oldConfigWithoutSpanStillLoads() {
+        val dir = kotlin.io.path.createTempDirectory().toFile()
+        val f = java.io.File(dir, "decks.json")
+        f.writeText("""{"version":1,"decks":[{"id":"d","name":"D","columns":4,"buttons":[{"id":"b","label":"B","color":4280391411,"actions":[{"type":"mute","targets":[{"type":"LINE","spec":"1-2"}],"mode":"TOGGLE"}]}]}]}""")
+        val cfg = DeckRepository(f).load()
+        assertEquals("B", cfg.decks[0].buttons[0].label); assertEquals(1, cfg.decks[0].buttons[0].span)
+    }
 }

@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.IOException
@@ -84,7 +86,7 @@ class UcClient(
             put("presetTargetSlave", 0)
             put("presetFile", "presets/proj/$projectFile/$sceneFile")
         }
-        outbound.trySend(jsonPacket(json.toString()))
+        outbound.trySend(jsonPacket(json))
     }
 
     // ---------------------------------------------------------------------------------------
@@ -120,20 +122,26 @@ class UcClient(
                 val frames = FrameReader()
                 val buf = ByteArray(16 * 1024)
                 var lastRecv = System.nanoTime()
-                while (isActive) {
-                    val n = try { input.read(buf) } catch (_: SocketTimeoutException) { -1 }
-                    if (n == 0) continue
-                    if (n < 0 && !socket.isClosed && System.nanoTime() - lastRecv < TIMEOUT_NS) continue
-                    if (n < 0) throw IOException("Connection lost")
-                    lastRecv = System.nanoTime()
-                    frames.feed(buf, n) { p ->
-                        val before = _state.value
-                        val next = reducer.apply(before, p)
-                        if (next !== before) _state.value = next
-                        if (_status.value != ConnectionStatus.CONNECTED && next.counts.isNotEmpty()) {
-                            _status.value = ConnectionStatus.CONNECTED
+                try {
+                    while (isActive) {
+                        val n = try { input.read(buf) } catch (_: SocketTimeoutException) { 0 }
+                        if (n < 0) throw IOException("Console closed the connection")
+                        if (n == 0) { // read timeout: only a problem if the console has been silent too long
+                            if (System.nanoTime() - lastRecv > TIMEOUT_NS) throw IOException("Console stopped answering")
+                            continue
+                        }
+                        lastRecv = System.nanoTime()
+                        frames.feed(buf, n) { p ->
+                            val before = _state.value
+                            val next = reducer.apply(before, p)
+                            if (next !== before) _state.value = next
+                            if (_status.value != ConnectionStatus.CONNECTED && next.counts.isNotEmpty()) {
+                                _status.value = ConnectionStatus.CONNECTED
+                            }
                         }
                     }
+                } finally {
+                    runCatching { socket.close() } // unblocks the writer if the link is dead
                 }
             }
         } finally {
@@ -153,14 +161,17 @@ class UcClient(
             put("clientIdentifier", "133d066a919ea0ea")
             put("clientOptions", "perm users levl redu rtan")
             put("clientEncoding", 23106)
-        }.toString()
+        }
+
+        // same layout as the reference client (JSON.stringify with 1-space indent)
+        val pretty = Json { prettyPrint = true; prettyPrintIndent = " " }
 
         fun floatLe(f: Float): ByteArray =
             ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putFloat(f).array()
 
         /** JM payload: u16 LE length, 00 00, JSON. */
-        fun jsonPacket(json: String): ByteArray {
-            val body = json.toByteArray(Charsets.UTF_8)
+        fun jsonPacket(json: JsonObject): ByteArray {
+            val body = pretty.encodeToString(JsonObject.serializer(), json).toByteArray(Charsets.UTF_8)
             val data = ByteArray(4 + body.size)
             data[0] = (body.size and 0xFF).toByte()
             data[1] = (body.size shr 8).toByte()

@@ -69,6 +69,8 @@ data class DeckButton(
     /** ARGB. */
     val color: Long = 0xFF2E7D32,
     val actions: List<DeckAction> = emptyList(),
+    /** Width in grid columns (1 = normal). Clamped to the deck's column count when shown. */
+    val span: Int = 1,
 )
 
 @Serializable
@@ -77,7 +79,16 @@ data class Deck(
     val name: String,
     val columns: Int = 4,
     val buttons: List<DeckButton> = emptyList(),
-)
+) {
+    /** Buttons in the order given by [ids]; unknown ids are ignored, buttons not listed keep their place at the end. */
+    fun reordered(ids: List<String>): Deck {
+        val byId = buttons.associateBy { it.id }
+        val ordered = ids.distinct().mapNotNull { byId[it] }
+        return copy(buttons = ordered + buttons.filter { it.id !in ids })
+    }
+
+    fun spanOf(b: DeckButton) = b.span.coerceIn(1, columns)
+}
 
 @Serializable
 data class DeckConfig(val version: Int = 1, val decks: List<Deck>) {

@@ -25,8 +25,8 @@ private val Palette = listOf(0xFF1565C0, 0xFF2E7D32, 0xFFC62828, 0xFFEF6C00, 0xF
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ButtonEditor(
-    initial: DeckButton, isNew: Boolean, mixer: MixerState,
-    onSave: (DeckButton) -> Unit, onDelete: () -> Unit, onMove: (Int) -> Unit, onDismiss: () -> Unit,
+    initial: DeckButton, isNew: Boolean, mixer: MixerState, maxSpan: Int,
+    onSave: (DeckButton) -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit,
 ) {
     var draft by remember { mutableStateOf(initial) }
     fun setAction(i: Int, a: DeckAction) { draft = draft.copy(actions = draft.actions.toMutableList().also { it[i] = a }) }
@@ -45,10 +45,9 @@ fun ButtonEditor(
                                 .border(if (sel) 3.dp else 0.dp, Color.White, CircleShape).clickable { draft = draft.copy(color = c) })
                         }
                     }
-                    if (!isNew) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Position")
-                        OutlinedButton({ onMove(-1) }) { Text("← früher") }
-                        OutlinedButton({ onMove(1) }) { Text("später →") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Breite")
+                        (1..maxSpan).forEach { n -> FilterChip(draft.span.coerceAtMost(maxSpan) == n, { draft = draft.copy(span = n) }, label = { Text("$n") }) }
                     }
                     HorizontalDivider()
                     draft.actions.forEachIndexed { i, a ->
