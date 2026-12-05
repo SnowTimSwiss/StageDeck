@@ -21,7 +21,7 @@ class StateReducer {
             "CK" -> onChunk(state, p.data)
             else -> state
         }
-    } catch (e: RuntimeException) {
+    } catch (e: Exception) {
         state // a malformed/unknown packet must never take the connection down
     }
 
