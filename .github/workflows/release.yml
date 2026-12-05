@@ -1,9 +1,19 @@
 name: Release APK
-# Builds a signed APK and attaches it to the GitHub release.
-# Create a release (tag e.g. v0.1.0) -> this runs -> StageDeck-v0.1.0.apk appears on the release.
+# Builds a signed APK and attaches it to a GitHub release.
+#  - automatically when a release is published, or
+#  - manually: Actions -> "Release APK" -> Run workflow -> enter the tag of an EXISTING release (e.g. v0.1.0).
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag of an existing release, e.g. v0.1.0"
+        required: true
+        type: string
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
 
 permissions:
   contents: write
@@ -12,7 +22,14 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     steps:
+      - name: Check that the release exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null || { echo "::error::No release with tag '$TAG'. Create the release first, then run this workflow."; exit 1; }
+
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}   # by tag name, not by SHA
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
@@ -36,14 +53,13 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          VERSION_NAME: ${{ github.event.release.tag_name }}
+          VERSION_NAME: ${{ env.TAG }}
           VERSION_CODE: ${{ github.run_number }}
         run: ./gradlew :app:assembleRelease
 
       - name: Attach APK to release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
         run: |
           cp app/build/outputs/apk/release/app-release.apk "StageDeck-${TAG}.apk"
           gh release upload "$TAG" "StageDeck-${TAG}.apk" --clobber
