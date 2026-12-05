@@ -31,11 +31,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _discovered = MutableStateFlow<List<DiscoveredMixer>>(emptyList())
     val discovered: StateFlow<List<DiscoveredMixer>> = _discovered.asStateFlow()
 
-    private val client = MutableStateFlow<UcClient?>(null)
+    private val client = MutableStateFlow<MixerLink?>(null)
 
     val mixer: StateFlow<MixerState> = client
         .flatMapLatest { it?.state ?: flowOf(MixerState()) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, MixerState())
+
+    /** Separate flow so the deck only recomposes when the scene name changes. */
+    val scene: StateFlow<String?> = mixer.map { it.scene }.distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val status: StateFlow<ConnectionStatus> = client
         .flatMapLatest { it?.status ?: flowOf(ConnectionStatus.DISCONNECTED) }
@@ -48,6 +52,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 b.id to if (st == ConnectionStatus.CONNECTED) ButtonLogic.status(b, mx) else ButtonStatus.UNKNOWN
             }
         }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    private companion object { const val DEMO = "demo" }
 
     private var foreground = false
     private var discoveryJob: Job? = null
@@ -63,7 +69,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val host = _host.value
         if (foreground && host != null) {
             stopDiscovery()
-            if (client.value == null) client.value = UcClient(host, scope = viewModelScope).also { it.start() }
+            if (client.value == null) client.value = (if (host == DEMO) DemoLink(viewModelScope) else UcClient(host, scope = viewModelScope)).also { it.start() }
         } else {
             client.value?.stop(); client.value = null
             if (foreground && host == null) startDiscovery() else stopDiscovery()
@@ -75,6 +81,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (h.isEmpty()) return
         prefs.edit().putString("host", h).apply()
         _host.value = h
+        refresh()
+    }
+
+    fun connectDemo() {
+        _host.value = DEMO
         refresh()
     }
 

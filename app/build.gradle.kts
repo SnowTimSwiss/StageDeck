@@ -35,7 +35,6 @@ android {
         release {
             isMinifyEnabled = false // R8 untested with the serialization model; app is small anyway
             isShrinkResources = false
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (System.getenv("KEYSTORE_FILE") != null) signingConfigs.getByName("release")
             else signingConfigs.getByName("debug")
         }

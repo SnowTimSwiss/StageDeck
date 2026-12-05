@@ -1,6 +1,17 @@
 package app.stagedeck.ui
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -84,6 +95,9 @@ private fun ConnectScreen(vm: MainViewModel) {
                 )
                 Spacer(Modifier.height(12.dp))
                 Button({ vm.connect(ip) }, enabled = ip.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Verbinden") }
+                Spacer(Modifier.height(24.dp))
+                OutlinedButton({ vm.connectDemo() }, modifier = Modifier.fillMaxWidth()) { Text("Demo-Modus (ohne Pult)") }
+                Text("Simuliertes Pult zum Ausprobieren der Oberfläche.", color = Color.Gray, fontSize = 12.sp)
             }
         }
     }
@@ -94,7 +108,7 @@ private fun ConnectScreen(vm: MainViewModel) {
 private fun DeckScreen(vm: MainViewModel) {
     val config by vm.config.collectAsStateWithLifecycle()
     val status by vm.status.collectAsStateWithLifecycle()
-    val mixer by vm.mixer.collectAsStateWithLifecycle()
+    val scene by vm.scene.collectAsStateWithLifecycle()
     val statuses by vm.buttonStatus.collectAsStateWithLifecycle()
 
     var deckId by remember { mutableStateOf(config.decks.first().id) }
@@ -113,7 +127,7 @@ private fun DeckScreen(vm: MainViewModel) {
                 }
                 if (editing) item { AssistChip({ deckId = vm.addDeck() }, label = { Text("+ Seite") }) }
             }
-            StatusBadge(status, mixer.scene)
+            StatusBadge(status, scene)
             if (editing) TextButton({ deckSettings = true }) { Text("Seite …") }
             FilledTonalButton({ editing = !editing }) { Text(if (editing) "Fertig" else "Bearbeiten") }
             TextButton({ vm.disconnect() }) { Text("Trennen") }
@@ -133,8 +147,8 @@ private fun DeckScreen(vm: MainViewModel) {
             }
             if (editing) item {
                 Box(
-                    Modifier.fillMaxWidth().aspectRatio(1.6f).clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF1E1E1E)).clickable {
+                    Modifier.fillMaxWidth().aspectRatio(1.6f).clip(RoundedCornerShape(20.dp))
+                        .border(2.dp, Color(0xFF3A3A40), RoundedCornerShape(20.dp)).clickable {
                             editor = DeckButton(vm.newId(), "Neu", actions = listOf(MuteAction(listOf(ChannelSet(ChannelType.LINE, "1")))))
                             editorIsNew = true
                         },
@@ -146,7 +160,7 @@ private fun DeckScreen(vm: MainViewModel) {
 
     editor?.let { b ->
         ButtonEditor(
-            initial = b, isNew = editorIsNew, mixer = mixer,
+            initial = b, isNew = editorIsNew, mixer = vm.mixer.value, // snapshot when opened; editor needs only names
             onSave = { vm.upsertButton(deck.id, it); editor = null },
             onDelete = { vm.deleteButton(deck.id, b.id); editor = null },
             onMove = { vm.moveButton(deck.id, b.id, it) },
@@ -192,31 +206,64 @@ private fun caption(b: DeckButton, s: ButtonStatus): String {
 @Composable
 private fun ButtonTile(b: DeckButton, status: ButtonStatus, editing: Boolean, onClick: () -> Unit) {
     val base = Color(b.color.toInt())
-    val bg = when (status) {
-        ButtonStatus.ON -> base
-        ButtonStatus.PARTIAL -> base.copy(alpha = 0.55f)
-        ButtonStatus.OFF, ButtonStatus.NEUTRAL -> base.copy(alpha = 0.22f)
-        ButtonStatus.UNKNOWN -> Color(0xFF2A2A2A)
-    }
-    val border = when {
-        editing -> BorderStroke(3.dp, Color.White.copy(alpha = 0.6f))
-        status == ButtonStatus.ON -> BorderStroke(4.dp, Color.White.copy(alpha = 0.85f)) // "glow" ring
-        status == ButtonStatus.PARTIAL -> BorderStroke(4.dp, Color(0xFFFFCA28))
-        else -> BorderStroke(2.dp, base.copy(alpha = 0.5f))
-    }
+    val shape = RoundedCornerShape(20.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.94f else 1f, spring(stiffness = Spring.StiffnessMedium), label = "press")
+
+    val top by animateColorAsState(
+        when (status) {
+            ButtonStatus.ON -> lerp(base, Color.White, 0.18f)
+            ButtonStatus.PARTIAL -> lerp(base, Color.Black, 0.35f)
+            ButtonStatus.UNKNOWN -> Color(0xFF26262A)
+            else -> Color(0xFF232327)
+        }, tween(180), label = "top"
+    )
+    val bottom by animateColorAsState(
+        when (status) {
+            ButtonStatus.ON -> lerp(base, Color.Black, 0.25f)
+            ButtonStatus.PARTIAL -> lerp(base, Color.Black, 0.6f)
+            ButtonStatus.UNKNOWN -> Color(0xFF1B1B1E)
+            else -> Color(0xFF18181B)
+        }, tween(180), label = "bottom"
+    )
+    val ring by animateColorAsState(
+        when {
+            editing -> Color.White.copy(alpha = 0.7f)
+            status == ButtonStatus.ON -> Color.White.copy(alpha = 0.9f)
+            status == ButtonStatus.PARTIAL -> Color(0xFFFFCA28)
+            status == ButtonStatus.UNKNOWN -> Color(0xFF333338)
+            else -> base.copy(alpha = 0.55f)
+        }, tween(180), label = "ring"
+    )
+    val glow = status == ButtonStatus.ON && !editing
+    val lit = status == ButtonStatus.ON || status == ButtonStatus.PARTIAL
+
     Box(
-        Modifier.fillMaxWidth().aspectRatio(1.6f).clip(RoundedCornerShape(16.dp)).background(bg)
-            .then(Modifier.clickable(onClick = onClick))
-            .padding(2.dp),
+        Modifier.fillMaxWidth().aspectRatio(1.6f).graphicsLayer { scaleX = scale; scaleY = scale }
+            .then(if (glow) Modifier.shadow(20.dp, shape, ambientColor = base, spotColor = base) else Modifier)
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(top, bottom)))
+            .border(if (status == ButtonStatus.ON || editing) 3.dp else 2.dp, ring, shape)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Surface(Modifier.matchParentSize(), shape = RoundedCornerShape(16.dp), color = Color.Transparent, border = border) {}
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(12.dp)) {
-            Text(b.label, fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                color = if (status == ButtonStatus.UNKNOWN) Color.Gray else Color.White)
+        if (!lit && status != ButtonStatus.UNKNOWN) // colour accent so idle buttons stay recognisable
+            Box(Modifier.align(Alignment.CenterStart).fillMaxHeight(0.5f).width(6.dp).clip(RoundedCornerShape(3.dp)).background(base))
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(14.dp)) {
+            Text(
+                b.label, fontSize = 28.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, lineHeight = 31.sp,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                color = when { lit -> Color.White; status == ButtonStatus.UNKNOWN -> Color(0xFF6E6E76); else -> Color(0xFFE6E6EA) },
+            )
             val c = caption(b, status)
-            if (c.isNotEmpty()) Text(c, fontSize = 14.sp, letterSpacing = 2.sp, color = Color.White.copy(alpha = 0.8f))
+            if (c.isNotEmpty()) Text(
+                c, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp,
+                color = if (lit) Color.White else Color(0xFF9A9AA3),
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = if (lit) 0.25f else 0.35f)).padding(horizontal = 12.dp, vertical = 3.dp),
+            )
         }
+        if (editing) Text("✎", fontSize = 18.sp, color = Color.White.copy(alpha = 0.8f), modifier = Modifier.align(Alignment.TopEnd).padding(12.dp))
     }
 }
 

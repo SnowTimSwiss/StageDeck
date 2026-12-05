@@ -31,17 +31,17 @@ class UcClient(
     private val host: String,
     private val port: Int = Ucnet.TCP_PORT,
     private val scope: CoroutineScope,
-) {
+) : MixerLink {
     private val _state = MutableStateFlow(MixerState())
-    val state: StateFlow<MixerState> = _state.asStateFlow()
+    override val state: StateFlow<MixerState> = _state.asStateFlow()
 
     private val _status = MutableStateFlow(ConnectionStatus.DISCONNECTED)
-    val status: StateFlow<ConnectionStatus> = _status.asStateFlow()
+    override val status: StateFlow<ConnectionStatus> = _status.asStateFlow()
 
     private val outbound = Channel<ByteArray>(Channel.UNLIMITED)
     private var job: Job? = null
 
-    fun start() {
+    override fun start() {
         if (job?.isActive == true) return
         job = scope.launch(Dispatchers.IO) {
             var backoff = 500L
@@ -62,21 +62,21 @@ class UcClient(
         }
     }
 
-    fun stop() {
+    override fun stop() {
         job?.cancel()
         job = null
         _status.value = ConnectionStatus.DISCONNECTED
     }
 
     /** Sets mute for a channel key like `line/ch5`; applied optimistically, then confirmed by the console. */
-    fun setMute(channelPath: String, muted: Boolean) {
+    override fun setMute(channelPath: String, muted: Boolean) {
         val key = "$channelPath/mute"
         _state.update { it.copy(mutes = it.mutes + (key to muted)) }
         outbound.trySend(Ucnet.encode("PV", key.toByteArray(Charsets.US_ASCII) + byteArrayOf(0, 0, 0) + floatLe(if (muted) 1f else 0f)))
     }
 
     /** Recalls a scene of a project, e.g. `01.Show.proj` / `02.Act1.scn`. */
-    fun recallScene(projectFile: String, sceneFile: String) {
+    override fun recallScene(projectFile: String, sceneFile: String) {
         val json = buildJsonObject {
             put("id", "RestorePreset")
             put("url", "presets")

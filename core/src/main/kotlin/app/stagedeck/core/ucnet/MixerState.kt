@@ -7,8 +7,6 @@ package app.stagedeck.core.ucnet
 data class MixerState(
     val mutes: Map<String, Boolean> = emptyMap(),
     val names: Map<String, String> = emptyMap(),
-    /** Fader positions, 0.0..1.0 (linear console position). */
-    val faders: Map<String, Float> = emptyMap(),
     /** Number of channels per console channel type (`line`, `filtergroup`, ...). */
     val counts: Map<String, Int> = emptyMap(),
     val project: String? = null,
