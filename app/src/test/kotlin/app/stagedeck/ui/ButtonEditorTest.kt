@@ -115,4 +115,23 @@ class ButtonEditorTest {
         assertEquals(2, saved!!.span)
         assertEquals(PageAction("b"), saved!!.actions[1])
     }
+
+    @Test fun takeLevelsFromConsoleAddsLevelActions() {
+        console.value = MixerState(faders = mapOf("line/ch1/volume" to 0.4f, "line/ch2/volume" to 0.6f), counts = mapOf("line" to 4))
+        show()
+        rule.onAllNodesWithText("+ Pegel vom Pult übernehmen …")[0].performScrollTo().performClick()
+        rule.onNodeWithText("Alle").performClick()
+        rule.onNodeWithText("Hinzufügen").performClick()
+        rule.onNodeWithText("Speichern").performClick()
+        val levels = saved!!.actions.filterIsInstance<LevelAction>()
+        assertEquals(listOf(1 to 0.4f, 2 to 0.6f), levels.map { it.number to it.level })
+    }
+
+    @Test fun waitActionCanBeAdded() {
+        show()
+        rule.onAllNodesWithText("+ Warten")[0].performScrollTo().performClick()
+        rule.onAllNodesWithText("3 s")[0].performScrollTo().performClick()
+        rule.onNodeWithText("Speichern").performClick()
+        assertEquals(WaitAction(3000), saved!!.actions.last())
+    }
 }

@@ -123,4 +123,11 @@
     <string name="diag_live">Aufgezeichnete Änderungen speichern …</string>
     <string name="msg_no_data">Noch keine Daten – zuerst mit dem Pult verbinden</string>
     <string name="mixer_empty">Noch keine Kanäle – zuerst mit dem Pult verbinden</string>
+    <string name="act_wait">Warten</string>
+    <string name="add_wait">+ Warten</string>
+    <string name="wait_hint">Pausiert die folgenden Aktionen, z. B. ausblenden, 3 s warten, dann muten.</string>
+    <string name="capture_btn">+ Pegel vom Pult übernehmen …</string>
+    <string name="capture_title">Pegel vom Pult übernehmen</string>
+    <string name="capture_hint">Fügt für jeden gewählten Kanal „Pegel setzen“ mit dem aktuellen Pult-Wert hinzu – ein Look auf Knopfdruck.</string>
+    <string name="capture_add">Hinzufügen</string>
 </resources>

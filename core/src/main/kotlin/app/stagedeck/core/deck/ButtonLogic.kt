@@ -9,6 +9,7 @@ sealed interface Command {
     data class StepLevel(val channelPath: String, val db: Float) : Command
     data class RecallScene(val project: String, val scene: String) : Command
     data class GoToPage(val deckId: String) : Command
+    data class Wait(val ms: Int) : Command
 }
 
 /** ON = all state-checkable actions satisfied, OFF = none, PARTIAL = mixed, NEUTRAL = nothing to check, UNKNOWN = console state missing. */
@@ -24,6 +25,7 @@ object ButtonLogic {
             is LevelAction -> listOf(Command.SetLevel(a.path(), a.level, a.fadeMs))
             is StepAction -> listOf(Command.StepLevel(a.path(), a.db))
             is PageAction -> listOf(Command.GoToPage(a.deckId))
+            is WaitAction -> listOf(Command.Wait(a.ms.coerceIn(0, 60_000)))
             is FaderAction -> emptyList() // handled by dragging the tile itself
             is MuteAction -> {
                 val paths = a.paths()

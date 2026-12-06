@@ -191,3 +191,22 @@ class DeckExtrasTest {
         assertEquals(cfg, repo.decode(repo.encode(cfg)))
     }
 }
+
+class WaitActionTest {
+    @Test fun planKeepsOrderAndClampsWait() {
+        val cmds = ButtonLogic.plan(listOf(
+            app.stagedeck.core.deck.LevelAction(app.stagedeck.core.deck.ChannelType.LINE, 1, 0.1f, 3000),
+            app.stagedeck.core.deck.WaitAction(3000),
+            app.stagedeck.core.deck.WaitAction(999_999),
+            app.stagedeck.core.deck.MuteAction(listOf(app.stagedeck.core.deck.ChannelSet(app.stagedeck.core.deck.ChannelType.LINE, "1")), app.stagedeck.core.deck.MuteMode.MUTE),
+        ), app.stagedeck.core.ucnet.MixerState())
+        assertEquals(listOf("SetLevel", "Wait", "Wait", "SetMute"), cmds.map { it::class.simpleName })
+        assertEquals(60_000, (cmds[2] as Command.Wait).ms)
+    }
+
+    @Test fun waitSurvivesSaveAndLoad() {
+        val cfg = app.stagedeck.core.deck.DeckConfig(decks = listOf(app.stagedeck.core.deck.Deck("d", "D", 4, listOf(app.stagedeck.core.deck.DeckButton("b", "B", actions = listOf(app.stagedeck.core.deck.WaitAction(2000)))))))
+        val repo = app.stagedeck.core.deck.DeckRepository(java.io.File.createTempFile("deck", ".json"))
+        assertEquals(cfg, repo.decode(repo.encode(cfg)))
+    }
+}

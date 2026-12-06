@@ -33,6 +33,7 @@ also welcome; no formalities.
 - **Level steps**: +/- dB buttons (e.g. main fader); hold to repeat
 - **Long press = second action**, or **hold-to-fire** protection for risky buttons (scene recall, "mute all")
 - **Fader tile**: a wide tile with a live level bar and dB readout. Drag sideways to move the fader *relatively* (it never jumps), it clicks at 0 dB, double-tap returns to 0 dB (max. ~25 updates/s)
+- **Wait** action (sequences such as fade down → wait 3 s → mute) and **take levels from console**: records the current levels of chosen channels as a one-tap look
 - **Page switch** button (e.g. a "Home" button, or jump to act 2), **duplicate** button, **channel picker** by name instead of typing numbers
 - Scene recall (project + scene file name)
 - English UI with German translation (follows the device language); About screen with version, license and AI note

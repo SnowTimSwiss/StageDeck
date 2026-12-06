@@ -124,4 +124,11 @@
     <string name="diag_live">Save recorded changes …</string>
     <string name="msg_no_data">No data yet – connect to a console first</string>
     <string name="mixer_empty">No channels yet – connect to a console first</string>
+    <string name="act_wait">Wait</string>
+    <string name="add_wait">+ Wait</string>
+    <string name="wait_hint">Pauses the actions below for this long, e.g. fade down, wait 3 s, then mute.</string>
+    <string name="capture_btn">+ Take levels from console …</string>
+    <string name="capture_title">Take levels from console</string>
+    <string name="capture_hint">Adds a “set level” action for each chosen channel with its current console level – a one-tap look.</string>
+    <string name="capture_add">Add</string>
 </resources>

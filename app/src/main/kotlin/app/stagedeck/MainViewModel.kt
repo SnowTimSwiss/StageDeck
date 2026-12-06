@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import android.net.Uri
 import app.stagedeck.core.deck.*
 import app.stagedeck.core.ucnet.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
@@ -153,16 +154,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             long -> button.longActions
             else -> button.actions
         }
-        val c = client.value
-        val online = c != null && status.value == ConnectionStatus.CONNECTED
-        for (cmd in ButtonLogic.plan(actions, mixer.value)) when (cmd) {
-            is Command.GoToPage -> _pageRequests.tryEmit(cmd.deckId) // works offline too
-            else -> if (online) when (cmd) {
-                is Command.SetMute -> c!!.setMute(cmd.channelPath, cmd.muted)
-                is Command.SetLevel -> c!!.setLevel(cmd.channelPath, cmd.level, cmd.fadeMs)
-                is Command.StepLevel -> c!!.stepLevel(cmd.channelPath, cmd.db)
-                is Command.RecallScene -> c!!.recallScene(cmd.project, cmd.scene)
-                is Command.GoToPage -> {}
+        val cmds = ButtonLogic.plan(actions, mixer.value)
+        // Runs right away on the main thread until the first wait, so taps stay instant.
+        viewModelScope.launch {
+            for (cmd in cmds) {
+                if (cmd is Command.Wait) { delay(cmd.ms.toLong()); continue }
+                if (cmd is Command.GoToPage) { _pageRequests.tryEmit(cmd.deckId); continue } // works offline too
+                val c = client.value ?: continue
+                if (status.value != ConnectionStatus.CONNECTED) continue // re-checked after every wait
+                when (cmd) {
+                    is Command.SetMute -> c.setMute(cmd.channelPath, cmd.muted)
+                    is Command.SetLevel -> c.setLevel(cmd.channelPath, cmd.level, cmd.fadeMs)
+                    is Command.StepLevel -> c.stepLevel(cmd.channelPath, cmd.db)
+                    is Command.RecallScene -> c.recallScene(cmd.project, cmd.scene)
+                    else -> {}
+                }
             }
         }
     }

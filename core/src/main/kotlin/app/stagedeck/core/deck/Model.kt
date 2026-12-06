@@ -97,6 +97,11 @@ data class FaderAction(val channelType: ChannelType, val number: Int) : DeckActi
     fun path() = "${channelType.path}/ch$number"
 }
 
+/** Pauses a button's action sequence for [ms] (e.g. fade down, wait 3 s, then mute). */
+@Serializable
+@SerialName("wait")
+data class WaitAction(val ms: Int) : DeckAction
+
 /** Switches the app to another page (deck). */
 @Serializable
 @SerialName("page")

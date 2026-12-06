@@ -100,13 +100,15 @@ fun ButtonEditor(
 @Composable
 private fun ActionList(actions: List<DeckAction>, mixer: StateFlow<MixerState>, decks: List<Deck>, onFaderAdded: () -> Unit = {}, onChange: (List<DeckAction>) -> Unit) {
     fun set(i: Int, a: DeckAction) = onChange(actions.toMutableList().also { it[i] = a })
+    var capturing by remember { mutableStateOf(false) }
+    if (capturing) CaptureLevelsDialog(mixer.value, onDismiss = { capturing = false }) { added -> onChange(actions + added); capturing = false }
 
     actions.forEachIndexed { i, a ->
         OutlinedCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        when (a) { is MuteAction -> stringResource(R.string.act_mute); is LevelAction -> stringResource(R.string.act_level); is StepAction -> stringResource(R.string.act_step); is SceneAction -> stringResource(R.string.act_scene); is FaderAction -> stringResource(R.string.act_fader); is PageAction -> stringResource(R.string.act_page) },
+                        when (a) { is MuteAction -> stringResource(R.string.act_mute); is LevelAction -> stringResource(R.string.act_level); is StepAction -> stringResource(R.string.act_step); is SceneAction -> stringResource(R.string.act_scene); is FaderAction -> stringResource(R.string.act_fader); is PageAction -> stringResource(R.string.act_page); is WaitAction -> stringResource(R.string.act_wait) },
                         style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f),
                     )
                     TextButton({ onChange(actions.filterIndexed { j, _ -> j != i }) }) { Text(stringResource(R.string.remove), color = MaterialTheme.colorScheme.error) }
@@ -121,6 +123,14 @@ private fun ActionList(actions: List<DeckAction>, mixer: StateFlow<MixerState>, 
                         Text(stringResource(R.string.fader_hint), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                     }
                     is PageAction -> PageActionEditor(a, decks) { set(i, it) }
+                    is WaitAction -> {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(500 to "0.5 s", 1000 to "1 s", 2000 to "2 s", 3000 to "3 s", 5000 to "5 s", 10000 to "10 s").forEach { (ms, t) ->
+                                FilterChip(a.ms == ms, { set(i, a.copy(ms = ms)) }, label = { Text(t) })
+                            }
+                        }
+                        Text(stringResource(R.string.wait_hint), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                    }
                 }
             }
         }
@@ -131,6 +141,8 @@ private fun ActionList(actions: List<DeckAction>, mixer: StateFlow<MixerState>, 
         OutlinedButton({ onChange(actions + StepAction(ChannelType.MAIN, 1, 1f)) }) { Text(stringResource(R.string.add_step)) }
         OutlinedButton({ onChange(actions + SceneAction("", "")) }) { Text(stringResource(R.string.add_scene)) }
         OutlinedButton({ onChange(actions + FaderAction(ChannelType.LINE, 1)); onFaderAdded() }) { Text(stringResource(R.string.add_fader)) }
+        OutlinedButton({ onChange(actions + WaitAction(1000)) }) { Text(stringResource(R.string.add_wait)) }
+        OutlinedButton({ capturing = true }) { Text(stringResource(R.string.capture_btn)) }
         if (decks.isNotEmpty()) OutlinedButton({ onChange(actions + PageAction(decks.first().id)) }) { Text(stringResource(R.string.add_page_action)) }
     }
 }
@@ -283,4 +295,38 @@ private fun TypeDropdown(value: ChannelType, onChange: (ChannelType) -> Unit) {
 private fun SceneActionEditor(a: SceneAction, onChange: (SceneAction) -> Unit) {
     OutlinedTextField(a.project, { onChange(a.copy(project = it)) }, label = { Text(stringResource(R.string.project_file)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(a.scene, { onChange(a.copy(scene = it)) }, label = { Text(stringResource(R.string.scene_file)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+}
+
+/** Records the console's current levels of the chosen channels as ready-made "set level" actions (a one-tap "look"). */
+@Composable
+private fun CaptureLevelsDialog(mixer: MixerState, onDismiss: () -> Unit, onAdd: (List<LevelAction>) -> Unit) {
+    var type by remember { mutableStateOf(ChannelType.LINE) }
+    var sel by remember { mutableStateOf(emptySet<Int>()) }
+    val count = mixer.counts[type.path] ?: 32
+    val known = (1..count).filter { mixer.faderOf("${type.path}/ch$it") != null }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.capture_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.capture_hint), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TypeDropdown(type) { type = it; sel = emptySet() }
+                    TextButton({ sel = known.toSet() }) { Text(stringResource(R.string.all)) }
+                    TextButton({ sel = emptySet() }) { Text(stringResource(R.string.none)) }
+                }
+                if (known.isEmpty()) Text(stringResource(R.string.console_unknown), color = Color.Gray)
+                FlowRow(Modifier.verticalScroll(rememberScrollState()).heightIn(max = 320.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    known.forEach { n ->
+                        val name = mixer.nameOf(type.path, n)
+                        FilterChip(n in sel, { sel = if (n in sel) sel - n else sel + n }, label = { Text(if (name.isNullOrBlank()) "$n" else "$n $name") })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton({ onAdd(sel.sorted().map { LevelAction(type, it, mixer.faderOf("${type.path}/ch$it")!!) }) }, enabled = sel.isNotEmpty()) { Text(stringResource(R.string.capture_add)) }
+        },
+        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }
