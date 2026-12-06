@@ -77,6 +77,12 @@ class CoreTest {
         return out.copyOf(n)
     }
 
+    @Test fun captureDumpsFullTree() {
+        val cap = ParamCapture()
+        StateReducer(cap).apply(MixerState(), Packet("ZB", byteArrayOf(0, 0, 0, 0) + syncPayload()))
+        assertEquals(listOf("line/ch1/mute = 1", "line/ch1/username = Kick", "line/ch2/mute = 0"), cap.dumpLines())
+    }
+
     @Test fun syncViaZbParsesTree() {
         val s = StateReducer().apply(MixerState(), Packet("ZB", byteArrayOf(0, 0, 0, 0) + syncPayload()))
         assertEquals(true, s.mutes["line/ch1/mute"])

@@ -74,6 +74,8 @@ class DemoLink(private val scope: CoroutineScope) : MixerLink {
         setLevel(channelPath, FaderScale.step(from, db), 0)
     }
 
+    override val capture = ParamCapture()
+
     override fun recallScene(projectFile: String, sceneFile: String) {
         _state.update { it.copy(project = projectFile, scene = sceneFile) }
     }

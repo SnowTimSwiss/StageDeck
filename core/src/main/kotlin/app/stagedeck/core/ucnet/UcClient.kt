@@ -34,6 +34,7 @@ class UcClient(
     private val port: Int = Ucnet.TCP_PORT,
     private val scope: CoroutineScope,
 ) : MixerLink {
+    override val capture = ParamCapture()
     private val _state = MutableStateFlow(MixerState())
     override val state: StateFlow<MixerState> = _state.asStateFlow()
 
@@ -130,7 +131,7 @@ class UcClient(
             socket.connect(InetSocketAddress(host, port), 3000)
             cancelFades()
             _state.value = MixerState()
-            val reducer = StateReducer()
+            val reducer = StateReducer(capture)
             while (outbound.tryReceive().isSuccess) { /* drop commands queued while offline */ }
             outbound.trySend(jsonPacket(SUBSCRIBE)) // must be the very first packet on the wire
 

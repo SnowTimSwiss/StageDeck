@@ -36,12 +36,14 @@ also welcome; no formalities.
 - **Page switch** button (e.g. a "Home" button, or jump to act 2), **duplicate** button, **channel picker** by name instead of typing numbers
 - Scene recall (project + scene file name)
 - English UI with German translation (follows the device language); About screen with version, license and AI note
+- **Mixer mode**: classic channel strips (channels, DCAs, busses) with name, fader and mute next to the **Dashboard** of shortcut pages
+- **Diagnostics** (About): saves the console's full parameter list and recorded parameter changes to a file, to add EQ / FX / aux-send support based on real names
 - Keeps Wi-Fi in low-latency mode while the app runs
 - **Lock** (show mode): hides Edit and Disconnect so nobody rebuilds a page mid-show; long-press the lock to unlock
 - Backup / restore all pages as a file
 - Demo mode (simulated console) to try the UI without a mixer
 
-Planned: pick scenes from a list read from the console, audio presets (EQ/FX), full mixer view.
+Planned: EQ / FX views, copying the main mix to in-ear (aux) mixes, meters. These need parameter names from a real console – use *About → Diagnostics*.
 
 > **Hardware status:** basic connection and muting were tested by the author on a StudioLive 32SC.
 > Levels, fades, steps, the fader tile and scene recall are newer and **not yet verified on hardware** – test before a show.

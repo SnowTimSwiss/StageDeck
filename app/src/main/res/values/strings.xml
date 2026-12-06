@@ -114,4 +114,14 @@
     <string name="lock">Lock</string>
     <string name="locked">Locked</string>
     <string name="unlock_hint">Hold to unlock</string>
+    <string name="mode_dashboard">Dashboard</string>
+    <string name="mode_mixer">Mixer</string>
+    <string name="diag_title">Diagnostics</string>
+    <string name="diag_hint">For developers: saves the console\'s parameter names so EQ / FX / aux sends can be supported. Connect first.</string>
+    <string name="diag_record_on">Start recording changes</string>
+    <string name="diag_record_off">Stop recording changes</string>
+    <string name="diag_dump">Save all parameters …</string>
+    <string name="diag_live">Save recorded changes …</string>
+    <string name="msg_no_data">No data yet – connect to a console first</string>
+    <string name="mixer_empty">No channels yet – connect to a console first</string>
 </resources>

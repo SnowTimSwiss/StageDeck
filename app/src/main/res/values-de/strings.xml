@@ -113,4 +113,14 @@
     <string name="lock">Sperren</string>
     <string name="locked">Gesperrt</string>
     <string name="unlock_hint">Gedrückt halten zum Entsperren</string>
+    <string name="mode_dashboard">Dashboard</string>
+    <string name="mode_mixer">Mixer</string>
+    <string name="diag_title">Diagnose</string>
+    <string name="diag_hint">Für Entwickler: speichert die Parameter-Namen des Pults, damit EQ / FX / Aux-Sends unterstützt werden können. Vorher verbinden.</string>
+    <string name="diag_record_on">Änderungen aufzeichnen starten</string>
+    <string name="diag_record_off">Aufzeichnung stoppen</string>
+    <string name="diag_dump">Alle Parameter speichern …</string>
+    <string name="diag_live">Aufgezeichnete Änderungen speichern …</string>
+    <string name="msg_no_data">Noch keine Daten – zuerst mit dem Pult verbinden</string>
+    <string name="mixer_empty">Noch keine Kanäle – zuerst mit dem Pult verbinden</string>
 </resources>

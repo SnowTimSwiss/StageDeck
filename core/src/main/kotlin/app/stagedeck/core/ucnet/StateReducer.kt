@@ -8,7 +8,7 @@ import java.nio.ByteOrder
  * (mute, fader, name, channel counts, loaded project/scene) so that a full
  * console sync stays cheap on a tablet.
  */
-class StateReducer {
+class StateReducer(private val capture: ParamCapture? = null) {
     private var chunks = java.io.ByteArrayOutputStream()
 
     /** Returns the new state, or the same instance when the packet changed nothing. */
@@ -35,6 +35,7 @@ class StateReducer {
         if (nul <= 0 || d.size < nul + 3 + 4) return state
         val key = String(d, 0, nul, Charsets.US_ASCII)
         val value = ByteBuffer.wrap(d, nul + 3, 4).order(ByteOrder.LITTLE_ENDIAN).float
+        capture?.onChange(key, value.toString())
         return when {
             MUTE_KEY.matches(key) -> {
                 val muted = value != 0f
@@ -53,6 +54,7 @@ class StateReducer {
         val key = String(d, 0, nul, Charsets.US_ASCII)
         val end = if (d.last() == 0.toByte()) d.size - 1 else d.size
         val value = String(d, nul + 3, maxOf(0, end - (nul + 3)), Charsets.UTF_8)
+        capture?.onChange(key, value)
         return when {
             key.endsWith("/username") -> state.copy(names = state.names + (key to value))
             key == LOADED_PROJECT -> state.copy(project = value.substringAfterLast('/').ifEmpty { null })
@@ -101,6 +103,7 @@ class StateReducer {
     }
 
     private fun onSync(state: MixerState, d: ByteArray, skip: Int): MixerState {
+        capture?.onSync(d, skip)
         val root = UbJson.decode(UbJson.inflate(d, skip)) as? Map<*, *> ?: return state
         if (root["id"] != "Synchronize") return state
 

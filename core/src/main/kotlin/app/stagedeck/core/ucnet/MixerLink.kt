@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.StateFlow
 interface MixerLink {
     val state: StateFlow<MixerState>
     val status: StateFlow<ConnectionStatus>
+    /** Diagnostics for finding parameter names (see [ParamCapture]). */
+    val capture: ParamCapture
     fun start()
     fun stop()
     fun setMute(channelPath: String, muted: Boolean)

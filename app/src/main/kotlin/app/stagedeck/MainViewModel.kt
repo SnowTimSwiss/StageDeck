@@ -180,6 +180,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun faderFlow(channelPath: String): Flow<Float?> =
         mixer.map { it.faderOf(channelPath) }.distinctUntilChanged()
 
+    /** Live mute state of one channel (null = unknown); emits only when it changes. */
+    fun muteFlow(channelPath: String): Flow<Boolean?> =
+        mixer.map { it.mutes["$channelPath/mute"] }.distinctUntilChanged()
+
+    fun nameFlow(type: String, n: Int): Flow<String?> = mixer.map { it.nameOf(type, n) }.distinctUntilChanged()
+
+    /** Mixer view: flip the mute of one channel. Ignored while offline or when its state is unknown. */
+    fun toggleMute(channelPath: String) {
+        if (status.value != ConnectionStatus.CONNECTED) return
+        val now = mixer.value.mutes["$channelPath/mute"] ?: return
+        client.value?.setMute(channelPath, !now)
+    }
+
+    // ---- diagnostics: find the console's real parameter names ----------------------------------
+    private val _recording = MutableStateFlow(false)
+    val recording: StateFlow<Boolean> = _recording.asStateFlow()
+
+    fun toggleRecording() {
+        val on = !_recording.value
+        client.value?.capture?.let { it.recording = on; if (on) it.clear() }
+        _recording.value = on
+    }
+
+    fun exportDump(uri: Uri) = exportLines(uri) { it.capture.dumpLines() }
+    fun exportLive(uri: Uri) = exportLines(uri) { it.capture.liveLines() }
+
+    private fun exportLines(uri: Uri, lines: (MixerLink) -> List<String>) {
+        val l = client.value?.let(lines).orEmpty()
+        viewModelScope.launch(Dispatchers.IO) {
+            if (l.isEmpty()) { _messages.emit(str(R.string.msg_no_data)); return@launch }
+            val ok = runCatching {
+                getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(l.joinToString("\n").toByteArray()) }
+            }.isSuccess
+            _messages.emit(str(if (ok) R.string.msg_saved else R.string.msg_save_failed))
+        }
+    }
+
     // ---- backup ----------------------------------------------------------------------------
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     /** Short user-facing results (export/import), shown as toasts. */

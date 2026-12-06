@@ -25,6 +25,8 @@ import androidx.compose.ui.platform.LocalContext
 import app.stagedeck.core.ucnet.FaderScale
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.saveable.rememberSaveable
 import app.stagedeck.R
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -126,7 +128,7 @@ private fun ConnectScreen(vm: MainViewModel) {
                 Text(stringResource(R.string.demo_hint), color = Color.Gray, fontSize = 12.sp)
                 var about by remember { mutableStateOf(false) }
                 TextButton({ about = true }) { Text(stringResource(R.string.about)) }
-                if (about) AboutDialog { about = false }
+                if (about) AboutDialog(vm) { about = false }
             }
         }
     }
@@ -145,6 +147,7 @@ private fun DeckScreen(vm: MainViewModel) {
     var deckId by remember { mutableStateOf(config.decks.first().id) }
     val deck = config.decks.firstOrNull { it.id == deckId } ?: config.decks.first()
     var editing by remember { mutableStateOf(false) }
+    var mode by rememberSaveable { mutableIntStateOf(0) } // 0 = dashboard, 1 = mixer
     var locked by rememberSaveable { mutableStateOf(false) } // show mode: no editing / disconnecting by accident
     var editor by remember { mutableStateOf<DeckButton?>(null) }
     var editorIsNew by remember { mutableStateOf(false) }
@@ -157,17 +160,23 @@ private fun DeckScreen(vm: MainViewModel) {
 
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(mode == 0, { mode = 0 }, label = { Text(stringResource(R.string.mode_dashboard), fontSize = 16.sp) })
+            FilterChip(mode == 1, { mode = 1 }, label = { Text(stringResource(R.string.mode_mixer), fontSize = 16.sp) })
+            if (mode == 1) Spacer(Modifier.weight(1f))
+            else LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(config.decks, key = { it.id }) { d ->
                     FilterChip(d.id == deck.id, { deckId = d.id }, label = { Text(d.name, fontSize = 16.sp) })
                 }
                 if (editing) item { AssistChip({ deckId = vm.addDeck() }, label = { Text(stringResource(R.string.add_page)) }) }
             }
             StatusBadge(status, scene)
-            if (editing) TextButton({ deckSettings = true }) { Text(stringResource(R.string.page_dots)) }
-            if (editing) TextButton({ backup = true }) { Text(stringResource(R.string.backup)) }
-            if (editing) TextButton({ about = true }) { Text(stringResource(R.string.about)) }
-            if (locked) {
+            if (mode == 0 && editing) TextButton({ deckSettings = true }) { Text(stringResource(R.string.page_dots)) }
+            if (mode == 0 && editing) TextButton({ backup = true }) { Text(stringResource(R.string.backup)) }
+            if (mode == 0 && editing) TextButton({ about = true }) { Text(stringResource(R.string.about)) }
+            if (mode == 1) {
+                TextButton({ about = true }) { Text(stringResource(R.string.about)) }
+                TextButton({ vm.disconnect() }) { Text(stringResource(R.string.disconnect)) }
+            } else if (locked) {
                 var tipped by remember { mutableStateOf(false) }
                 LaunchedEffect(tipped) { if (tipped) { kotlinx.coroutines.delay(1500); tipped = false } }
                 Text(
@@ -184,11 +193,11 @@ private fun DeckScreen(vm: MainViewModel) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        if (editing) Text(
+        if (mode == 1) MixerView(vm, Modifier.weight(1f)) else if (editing) Text(
             stringResource(R.string.edit_hint),
             fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(bottom = 6.dp),
         )
-        DeckGrid(
+        if (mode == 0) DeckGrid(
             deck, statuses, editing,
             onPress = { b, long ->
                 // repeating +/- steps get a light tick, everything else a firm confirmation
@@ -215,7 +224,7 @@ private fun DeckScreen(vm: MainViewModel) {
         )
     }
     if (backup) BackupDialog(vm) { backup = false }
-    if (about) AboutDialog { about = false }
+    if (about) AboutDialog(vm) { about = false }
     if (deckSettings) DeckSettingsDialog(
         deck, canDelete = config.decks.size > 1,
         onSave = { n, c -> vm.updateDeck(deck.id, n, c); deckSettings = false },
@@ -452,7 +461,7 @@ private fun ButtonTile(
 
 // ---------------------------------------------------------------------------------------------
 @Composable
-private fun AboutDialog(onDismiss: () -> Unit) {
+private fun AboutDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?" }
     val uri = LocalUriHandler.current
@@ -460,11 +469,20 @@ private fun AboutDialog(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text("StageDeck $version") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stringResource(R.string.about_unofficial), fontSize = 14.sp)
                 Text(stringResource(R.string.about_ai), fontSize = 14.sp)
                 Text(stringResource(R.string.about_license), fontSize = 14.sp)
                 TextButton({ uri.openUri("https://github.com/SnowTimSwiss/StageDeck") }) { Text("github.com/SnowTimSwiss/StageDeck") }
+                HorizontalDivider()
+                val rec by vm.recording.collectAsStateWithLifecycle()
+                val dump = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { u -> if (u != null) vm.exportDump(u) }
+                val live = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { u -> if (u != null) vm.exportLive(u) }
+                Text(stringResource(R.string.diag_title), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.diag_hint), fontSize = 12.sp, color = Color.Gray)
+                OutlinedButton({ dump.launch("stagedeck-parameter.txt") }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.diag_dump)) }
+                OutlinedButton({ vm.toggleRecording() }, Modifier.fillMaxWidth()) { Text(stringResource(if (rec) R.string.diag_record_off else R.string.diag_record_on)) }
+                OutlinedButton({ live.launch("stagedeck-aenderungen.txt") }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.diag_live)) }
             }
         },
         confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.close)) } },
