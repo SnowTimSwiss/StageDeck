@@ -55,6 +55,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
+    private fun str(id: Int, vararg a: Any) = getApplication<Application>().getString(id, *a)
+
     private companion object { const val DEMO = "demo" }
 
     private var foreground = false
@@ -189,7 +191,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val ok = runCatching {
                 getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
             }.isSuccess
-            _messages.emit(if (ok) "Seiten gesichert" else "Sichern fehlgeschlagen")
+            _messages.emit(str(if (ok) R.string.msg_saved else R.string.msg_save_failed))
         }
     }
 
@@ -199,11 +201,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 getApplication<Application>().contentResolver.openInputStream(uri)!!.use { it.readBytes() }.takeIf { it.size <= 2_000_000 }?.decodeToString()
             }.getOrNull()
             val cfg = text?.let { repo.decode(it) }
-            if (cfg == null) { _messages.emit("Das ist keine gültige StageDeck-Sicherung"); return@launch }
+            if (cfg == null) { _messages.emit(str(R.string.msg_invalid_backup)); return@launch }
             // keep what was there until now, just in case
             DeckRepository(File(getApplication<Application>().filesDir, "decks.backup.json")).save(_config.value)
             edit { cfg }
-            _messages.emit("${cfg.decks.size} Seite(n) importiert")
+            _messages.emit(str(R.string.msg_imported, cfg.decks.size))
         }
     }
 
@@ -243,7 +245,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun addDeck(): String {
         val id = newId()
-        edit { it.copy(decks = it.decks + Deck(id, "Seite ${it.decks.size + 1}")) }
+        edit { it.copy(decks = it.decks + Deck(id, str(R.string.page_default_name, it.decks.size + 1))) }
         return id
     }
 

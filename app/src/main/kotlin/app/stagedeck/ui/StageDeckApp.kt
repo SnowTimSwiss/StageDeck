@@ -24,6 +24,8 @@ import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import app.stagedeck.core.ucnet.FaderScale
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.res.stringResource
+import app.stagedeck.R
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -92,13 +94,13 @@ private fun ConnectScreen(vm: MainViewModel) {
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         Text("StageDeck", fontSize = 40.sp, fontWeight = FontWeight.Bold)
-        Text("Inoffizieller Controller für PreSonus StudioLive Series III", color = Color.Gray)
+        Text(stringResource(R.string.tagline), color = Color.Gray)
         Spacer(Modifier.height(32.dp))
         Row(Modifier.widthIn(max = 720.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             Column(Modifier.weight(1f)) {
-                Text("Gefundene Pulte", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.found_consoles), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
-                if (found.isEmpty()) Text("Suche läuft …", color = Color.Gray)
+                if (found.isEmpty()) Text(stringResource(R.string.searching), color = Color.Gray)
                 found.forEach { m ->
                     OutlinedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { vm.connect(m.host) }) {
                         Column(Modifier.padding(16.dp)) {
@@ -109,20 +111,20 @@ private fun ConnectScreen(vm: MainViewModel) {
                 }
             }
             Column(Modifier.weight(1f)) {
-                Text("Manuell verbinden", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.connect_manually), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
-                    ip, { ip = it }, label = { Text("IP-Adresse") }, singleLine = true,
+                    ip, { ip = it }, label = { Text(stringResource(R.string.ip_address)) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(12.dp))
-                Button({ vm.connect(ip) }, enabled = ip.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Verbinden") }
+                Button({ vm.connect(ip) }, enabled = ip.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.connect)) }
                 Spacer(Modifier.height(24.dp))
-                OutlinedButton({ vm.connectDemo() }, modifier = Modifier.fillMaxWidth()) { Text("Demo-Modus (ohne Pult)") }
-                Text("Simuliertes Pult zum Ausprobieren der Oberfläche.", color = Color.Gray, fontSize = 12.sp)
+                OutlinedButton({ vm.connectDemo() }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.demo_mode)) }
+                Text(stringResource(R.string.demo_hint), color = Color.Gray, fontSize = 12.sp)
                 var about by remember { mutableStateOf(false) }
-                TextButton({ about = true }) { Text("Info") }
+                TextButton({ about = true }) { Text(stringResource(R.string.about)) }
                 if (about) AboutDialog { about = false }
             }
         }
@@ -136,6 +138,8 @@ private fun DeckScreen(vm: MainViewModel) {
     val status by vm.status.collectAsStateWithLifecycle()
     val scene by vm.scene.collectAsStateWithLifecycle()
     val statuses by vm.buttonStatus.collectAsStateWithLifecycle()
+    val newLabel = stringResource(R.string.new_button)
+    val copyFmt = stringResource(R.string.copy_fmt)
 
     var deckId by remember { mutableStateOf(config.decks.first().id) }
     val deck = config.decks.firstOrNull { it.id == deckId } ?: config.decks.first()
@@ -155,18 +159,18 @@ private fun DeckScreen(vm: MainViewModel) {
                 items(config.decks, key = { it.id }) { d ->
                     FilterChip(d.id == deck.id, { deckId = d.id }, label = { Text(d.name, fontSize = 16.sp) })
                 }
-                if (editing) item { AssistChip({ deckId = vm.addDeck() }, label = { Text("+ Seite") }) }
+                if (editing) item { AssistChip({ deckId = vm.addDeck() }, label = { Text(stringResource(R.string.add_page)) }) }
             }
             StatusBadge(status, scene)
-            if (editing) TextButton({ deckSettings = true }) { Text("Seite …") }
-            if (editing) TextButton({ backup = true }) { Text("Sichern") }
-            if (editing) TextButton({ about = true }) { Text("Info") }
-            FilledTonalButton({ editing = !editing }) { Text(if (editing) "Fertig" else "Bearbeiten") }
-            TextButton({ vm.disconnect() }) { Text("Trennen") }
+            if (editing) TextButton({ deckSettings = true }) { Text(stringResource(R.string.page_dots)) }
+            if (editing) TextButton({ backup = true }) { Text(stringResource(R.string.backup)) }
+            if (editing) TextButton({ about = true }) { Text(stringResource(R.string.about)) }
+            FilledTonalButton({ editing = !editing }) { Text(if (editing) stringResource(R.string.done) else stringResource(R.string.edit)) }
+            TextButton({ vm.disconnect() }) { Text(stringResource(R.string.disconnect)) }
         }
         Spacer(Modifier.height(8.dp))
         if (editing) Text(
-            "Lange auf eine Taste drücken und ziehen zum Verschieben · ↔ ändert die Breite · Antippen zum Bearbeiten",
+            stringResource(R.string.edit_hint),
             fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(bottom = 6.dp),
         )
         DeckGrid(
@@ -179,7 +183,7 @@ private fun DeckScreen(vm: MainViewModel) {
             },
             onEdit = { editor = it; editorIsNew = false },
             onResize = { vm.upsertButton(deck.id, it.copy(span = deck.spanOf(it) % deck.columns + 1)) },
-            onAdd = { editor = DeckButton(vm.newId(), "Neu", actions = listOf(MuteAction(listOf(ChannelSet(ChannelType.LINE, "1"))))); editorIsNew = true },
+            onAdd = { editor = DeckButton(vm.newId(), newLabel, actions = listOf(MuteAction(listOf(ChannelSet(ChannelType.LINE, "1"))))); editorIsNew = true },
             onReorder = { vm.reorderButtons(deck.id, it) },
             faderOf = vm::faderFlow, onFader = vm::setFader,
         )
@@ -190,7 +194,7 @@ private fun DeckScreen(vm: MainViewModel) {
             initial = b, isNew = editorIsNew, mixer = vm.mixer, maxSpan = deck.columns,
             onSave = { vm.upsertButton(deck.id, it); editor = null },
             onDelete = { vm.deleteButton(deck.id, b.id); editor = null },
-            onDuplicate = { vm.duplicateButton(deck.id, it, it.label + " (Kopie)"); editor = null },
+            onDuplicate = { vm.duplicateButton(deck.id, it, String.format(copyFmt, it.label)); editor = null },
             decks = config.decks,
             onDismiss = { editor = null },
         )
@@ -245,7 +249,7 @@ internal fun DeckGrid(
                     Modifier.fillMaxWidth().height(tileH).clip(RoundedCornerShape(20.dp))
                         .border(2.dp, Color(0xFF3A3A40), RoundedCornerShape(20.dp)).clickable(onClick = onAdd),
                     contentAlignment = Alignment.Center,
-                ) { Text("+ Taste", fontSize = 22.sp, color = Color.Gray) }
+                ) { Text(stringResource(R.string.add_button), fontSize = 22.sp, color = Color.Gray) }
             }
         }
     }
@@ -254,16 +258,16 @@ internal fun DeckGrid(
 @Composable
 private fun StatusBadge(status: ConnectionStatus, scene: String?) {
     val (color, text) = when (status) {
-        ConnectionStatus.CONNECTED -> Color(0xFF66BB6A) to "Verbunden"
-        ConnectionStatus.CONNECTING -> Color(0xFFFFCA28) to "Verbinde …"
-        ConnectionStatus.DISCONNECTED -> Color(0xFFEF5350) to "Getrennt"
+        ConnectionStatus.CONNECTED -> Color(0xFF66BB6A) to stringResource(R.string.st_connected)
+        ConnectionStatus.CONNECTING -> Color(0xFFFFCA28) to stringResource(R.string.st_connecting)
+        ConnectionStatus.DISCONNECTED -> Color(0xFFEF5350) to stringResource(R.string.st_disconnected)
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(12.dp).clip(CircleShape).background(color))
         Column {
             Text(text, fontSize = 14.sp)
             if (status == ConnectionStatus.CONNECTED && scene != null)
-                Text("Szene: $scene", fontSize = 11.sp, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp))
+                Text(stringResource(R.string.scene_fmt, scene), fontSize = 11.sp, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp))
         }
     }
 }
@@ -273,23 +277,24 @@ private fun dbText(db: Float): String {
     return (if (v > 0) "+$v" else if (v < 0) "−${-v}" else "0") + " dB"
 }
 
+@Composable
 private fun caption(b: DeckButton, s: ButtonStatus, hint: Boolean): String {
-    if (hint) return "GEDRÜCKT HALTEN"
+    if (hint) return stringResource(R.string.hold_to_fire)
     val step = b.actions.singleOrNull() as? StepAction
     val base = when {
         step != null -> dbText(step.db)
         else -> {
             val pureMute = b.actions.isNotEmpty() && b.actions.all { it is MuteAction && it.mode != MuteMode.UNMUTE }
             when (s) {
-                ButtonStatus.ON -> if (pureMute) "MUTE" else "AKTIV"
-                ButtonStatus.OFF -> if (pureMute) "LIVE" else "–"
-                ButtonStatus.PARTIAL -> "TEILWEISE"
-                ButtonStatus.NEUTRAL -> when { b.actions.any { it is SceneAction } -> "SZENE"; b.actions.any { it is PageAction } -> "SEITE"; else -> "" }
+                ButtonStatus.ON -> if (pureMute) stringResource(R.string.cap_mute) else stringResource(R.string.cap_active)
+                ButtonStatus.OFF -> if (pureMute) stringResource(R.string.cap_live) else "–"
+                ButtonStatus.PARTIAL -> stringResource(R.string.cap_partial)
+                ButtonStatus.NEUTRAL -> when { b.actions.any { it is SceneAction } -> stringResource(R.string.cap_scene); b.actions.any { it is PageAction } -> stringResource(R.string.cap_page); else -> "" }
                 ButtonStatus.UNKNOWN -> "–"
             }
         }
     }
-    return if (b.holdToFire) (if (base.isEmpty() || base == "–") "HALTEN" else "$base · HALTEN") else base
+    return if (b.holdToFire) (if (base.isEmpty() || base == "–") stringResource(R.string.cap_hold) else stringResource(R.string.caption_hold_fmt, base)) else base
 }
 
 @Composable
@@ -441,13 +446,13 @@ private fun AboutDialog(onDismiss: () -> Unit) {
         title = { Text("StageDeck $version") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Inoffizieller Community-Controller für PreSonus StudioLive Series III. Nicht von PreSonus / Fender Musical Instruments unterstützt oder autorisiert. Marken gehören ihren jeweiligen Inhabern.", fontSize = 14.sp)
-                Text("Mit starker KI-Unterstützung entwickelt; der Maintainer prüft und verantwortet den Code (siehe AI_DISCLOSURE.md).", fontSize = 14.sp)
-                Text("Lizenz: MIT", fontSize = 14.sp)
+                Text(stringResource(R.string.about_unofficial), fontSize = 14.sp)
+                Text(stringResource(R.string.about_ai), fontSize = 14.sp)
+                Text(stringResource(R.string.about_license), fontSize = 14.sp)
                 TextButton({ uri.openUri("https://github.com/SnowTimSwiss/StageDeck") }) { Text("github.com/SnowTimSwiss/StageDeck") }
             }
         },
-        confirmButton = { TextButton(onDismiss) { Text("Schließen") } },
+        confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.close)) } },
     )
 }
 
@@ -457,15 +462,15 @@ private fun BackupDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.importFrom(uri) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Seiten sichern") },
+        title = { Text(stringResource(R.string.backup_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Alle Seiten und Tasten als Datei speichern – oder eine Sicherung laden. Beim Laden werden die aktuellen Seiten ersetzt (eine Kopie bleibt im App-Speicher).", fontSize = 14.sp)
-                OutlinedButton({ export.launch("stagedeck-seiten.json"); onDismiss() }, Modifier.fillMaxWidth()) { Text("Als Datei sichern …") }
-                OutlinedButton({ import.launch(arrayOf("*/*")); onDismiss() }, Modifier.fillMaxWidth()) { Text("Sicherung laden …") }
+                Text(stringResource(R.string.backup_text), fontSize = 14.sp)
+                OutlinedButton({ export.launch("stagedeck-seiten.json"); onDismiss() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.backup_save)) }
+                OutlinedButton({ import.launch(arrayOf("*/*")); onDismiss() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.backup_load)) }
             }
         },
-        confirmButton = { TextButton(onDismiss) { Text("Schließen") } },
+        confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.close)) } },
     )
 }
 
@@ -475,20 +480,20 @@ private fun DeckSettingsDialog(deck: Deck, canDelete: Boolean, onSave: (String, 
     var cols by remember { mutableIntStateOf(deck.columns) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Seite bearbeiten") },
+        title = { Text(stringResource(R.string.page_edit_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
+                OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.name)) }, singleLine = true)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Spalten")
+                    Text(stringResource(R.string.columns))
                     OutlinedButton({ cols = (cols - 1).coerceAtLeast(1) }) { Text("−") }
                     Text("$cols", fontSize = 20.sp)
                     OutlinedButton({ cols = (cols + 1).coerceAtMost(8) }) { Text("+") }
                 }
-                if (canDelete) TextButton(onDelete) { Text("Seite löschen", color = MaterialTheme.colorScheme.error) }
+                if (canDelete) TextButton(onDelete) { Text(stringResource(R.string.page_delete), color = MaterialTheme.colorScheme.error) }
             }
         },
-        confirmButton = { Button({ onSave(name, cols) }) { Text("OK") } },
-        dismissButton = { TextButton(onDismiss) { Text("Abbrechen") } },
+        confirmButton = { Button({ onSave(name, cols) }) { Text(stringResource(R.string.ok)) } },
+        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }

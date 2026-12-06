@@ -13,7 +13,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w1280dp-h800dp-mdpi")
+@Config(sdk = [34], qualifiers = "de-w1280dp-h800dp-mdpi")
 class ButtonEditorTest {
     @get:Rule val rule = createComposeRule()
 

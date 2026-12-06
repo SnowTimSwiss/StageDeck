@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
 
 /** Exercises the real grid (tap, edit, resize, drag & drop) without a device. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w1280dp-h800dp-mdpi")
+@Config(sdk = [34], qualifiers = "de-w1280dp-h800dp-mdpi")
 class DeckGridTest {
     @get:Rule val rule = createComposeRule()
 
