@@ -165,3 +165,29 @@ class LevelsTest {
         assertEquals(-6.0, FaderScale.dbAt(sent.last()), 0.1)
     }
 }
+
+class DeckExtrasTest {
+    @Test fun formatIsInverseOfParse() {
+        assertEquals("1-3,5,7,8", ChannelSpec.format(listOf(8, 1, 2, 3, 5, 7)))
+        assertEquals("1,2", ChannelSpec.format(listOf(1, 2))) // runs of two stay as a list
+        assertEquals("", ChannelSpec.format(emptyList()))
+        for (set in listOf(listOf(1), listOf(1, 2, 3, 4, 5, 7), listOf(2, 4, 6, 8), (1..32).toList(), listOf(5, 15, 20, 21, 22, 23, 24, 25)))
+            assertEquals(set, ChannelSpec.parse(ChannelSpec.format(set)))
+    }
+
+    @Test fun duplicateGoesRightAfterTheOriginal() {
+        val a = DeckButton("a", "A"); val b = DeckButton("b", "B", span = 2); val c = DeckButton("c", "C")
+        val deck = Deck("d", "D", 4, listOf(a, b, c)).duplicated(b, "b2", "B (Kopie)")
+        assertEquals(listOf("a", "b", "b2", "c"), deck.buttons.map { it.id })
+        assertEquals("B (Kopie)", deck.buttons[2].label); assertEquals(2, deck.buttons[2].span)
+    }
+
+    @Test fun pageAndFaderActions() {
+        val cmds = ButtonLogic.plan(listOf(PageAction("p2"), FaderAction(ChannelType.MAIN, 1)), MixerState())
+        assertEquals(listOf<Command>(Command.GoToPage("p2")), cmds) // fader tiles send nothing on tap
+        assertEquals(ButtonStatus.NEUTRAL, ButtonLogic.status(DeckButton("f", "F", actions = listOf(FaderAction(ChannelType.MAIN, 1))), MixerState()))
+        val repo = DeckRepository(kotlin.io.path.createTempDirectory().toFile().resolve("d.json"))
+        val cfg = DeckConfig(decks = listOf(Deck("d", "D", 4, listOf(DeckButton("x", "X", actions = listOf(PageAction("p2"), FaderAction(ChannelType.LINE, 3)))))))
+        assertEquals(cfg, repo.decode(repo.encode(cfg)))
+    }
+}

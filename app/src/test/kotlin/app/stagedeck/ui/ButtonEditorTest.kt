@@ -84,4 +84,35 @@ class ButtonEditorTest {
         assertEquals(1, saved!!.actions.size); assertEquals(1, saved!!.longActions.size)
         assertEquals(true, saved!!.longActions[0] is SceneAction)
     }
+
+    @Test fun pickerSelectsChannelsByName() {
+        console.value = MixerState(names = mapOf("line/ch2/username" to "Piano"), counts = mapOf("line" to 8))
+        show()
+        rule.onAllNodesWithText("Wählen")[0].performClick()
+        rule.onNodeWithText("Keine").performClick()
+        rule.onNodeWithText("2 Piano").performClick()
+        rule.onNodeWithText("5").performClick()
+        rule.onNodeWithText("6").performClick()
+        rule.onNodeWithText("OK").performClick()
+        rule.onNodeWithText("Speichern").performClick()
+        assertEquals("2,5,6", (saved!!.actions[0] as MuteAction).targets[0].spec)
+    }
+
+    @Test fun duplicateCallsBackWithDraft() {
+        var dup: DeckButton? = null
+        rule.setContent { MaterialTheme { ButtonEditor(initial, isNew = false, mixer = console, maxSpan = 4, onSave = {}, onDelete = {}, onDismiss = {}, onDuplicate = { dup = it }) } }
+        rule.onNodeWithText("Duplizieren").performClick()
+        assertEquals("Test", dup?.label)
+    }
+
+    @Test fun faderActionWidensButtonAndPageActionPicksDeck() {
+        rule.setContent { MaterialTheme { ButtonEditor(initial.copy(actions = emptyList()), isNew = true, mixer = console, maxSpan = 4, onSave = { saved = it }, onDelete = {}, onDismiss = {},
+            decks = listOf(Deck("a", "Akt 1", 4, emptyList()), Deck("b", "Akt 2", 4, emptyList()))) } }
+        rule.onAllNodesWithText("+ Fader (Ziehen)")[0].performScrollTo().performClick()
+        rule.onAllNodesWithText("+ Seite wechseln")[0].performScrollTo().performClick()
+        rule.onAllNodesWithText("Akt 2")[0].performScrollTo().performClick()
+        rule.onNodeWithText("Speichern").performClick()
+        assertEquals(2, saved!!.span)
+        assertEquals(PageAction("b"), saved!!.actions[1])
+    }
 }

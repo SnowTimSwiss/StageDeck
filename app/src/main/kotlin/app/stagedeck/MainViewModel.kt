@@ -60,6 +60,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var foreground = false
     private var discoveryJob: Job? = null
     private var multicastLock: WifiManager.MulticastLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
     // ---- lifecycle -------------------------------------------------------------------------
     fun setForeground(fg: Boolean) {
@@ -71,9 +72,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val host = _host.value
         if (foreground && host != null) {
             stopDiscovery()
+            acquireWifiLock()
             if (client.value == null) client.value = (if (host == DEMO) DemoLink(viewModelScope) else UcClient(host, scope = viewModelScope)).also { it.start() }
         } else {
             client.value?.stop(); client.value = null
+            releaseWifiLock()
             if (foreground && host == null) startDiscovery() else stopDiscovery()
         }
     }
@@ -94,6 +97,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun disconnect() {
         _host.value = null
         refresh()
+    }
+
+    /** Keeps the Wi-Fi radio out of power-save while we talk to the console (less latency/jitter). */
+    private fun acquireWifiLock() {
+        if (wifiLock?.isHeld == true) return
+        val wifi = getApplication<Application>().applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        @Suppress("DEPRECATION")
+        val mode = if (android.os.Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        wifiLock = runCatching { wifi.createWifiLock(mode, "stagedeck").apply { setReferenceCounted(false); acquire() } }.getOrNull()
+    }
+
+    private fun releaseWifiLock() {
+        wifiLock?.takeIf { it.isHeld }?.release()
+        wifiLock = null
     }
 
     private fun startDiscovery() {
@@ -119,6 +136,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         stopDiscovery()
+        releaseWifiLock()
         client.value?.stop()
     }
 
@@ -133,15 +151,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             long -> button.longActions
             else -> button.actions
         }
-        val c = client.value ?: return
-        if (status.value != ConnectionStatus.CONNECTED) return
+        val c = client.value
+        val online = c != null && status.value == ConnectionStatus.CONNECTED
         for (cmd in ButtonLogic.plan(actions, mixer.value)) when (cmd) {
-            is Command.SetMute -> c.setMute(cmd.channelPath, cmd.muted)
-            is Command.SetLevel -> c.setLevel(cmd.channelPath, cmd.level, cmd.fadeMs)
-            is Command.StepLevel -> c.stepLevel(cmd.channelPath, cmd.db)
-            is Command.RecallScene -> c.recallScene(cmd.project, cmd.scene)
+            is Command.GoToPage -> _pageRequests.tryEmit(cmd.deckId) // works offline too
+            else -> if (online) when (cmd) {
+                is Command.SetMute -> c!!.setMute(cmd.channelPath, cmd.muted)
+                is Command.SetLevel -> c!!.setLevel(cmd.channelPath, cmd.level, cmd.fadeMs)
+                is Command.StepLevel -> c!!.stepLevel(cmd.channelPath, cmd.db)
+                is Command.RecallScene -> c!!.recallScene(cmd.project, cmd.scene)
+                is Command.GoToPage -> {}
+            }
         }
     }
+
+    private val _pageRequests = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** A button asked to open another page. */
+    val pageRequests: SharedFlow<String> = _pageRequests.asSharedFlow()
+
+    /** Fader tiles: move a fader (no fade). Ignored while not connected. */
+    fun setFader(channelPath: String, level: Float) {
+        if (status.value == ConnectionStatus.CONNECTED) client.value?.setLevel(channelPath, level, 0)
+    }
+
+    /** Live fader position of one channel; emits only when that fader changes. */
+    fun faderFlow(channelPath: String): Flow<Float?> =
+        mixer.map { it.faderOf(channelPath) }.distinctUntilChanged()
 
     // ---- backup ----------------------------------------------------------------------------
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -188,6 +223,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             else if (d.buttons.any { it.id == button.id }) d.copy(buttons = d.buttons.map { if (it.id == button.id) button else it })
             else d.copy(buttons = d.buttons + button)
         })
+    }
+
+    fun duplicateButton(deckId: String, button: DeckButton, copyLabel: String) = edit { cfg ->
+        cfg.copy(decks = cfg.decks.map { if (it.id == deckId) it.duplicated(button, newId(), copyLabel) else it })
     }
 
     fun deleteButton(deckId: String, buttonId: String) = edit { cfg ->

@@ -42,6 +42,20 @@ object ChannelSpec {
         return out.toList()
     }
 
+    /** Inverse of [parse]: `[1,2,3,5,7,8]` -> `1-3,5,7,8` (runs of 3+ become ranges). */
+    fun format(numbers: Collection<Int>): String {
+        val n = numbers.filter { it in 1..MAX }.distinct().sorted()
+        val parts = mutableListOf<String>()
+        var i = 0
+        while (i < n.size) {
+            var j = i
+            while (j + 1 < n.size && n[j + 1] == n[j] + 1) j++
+            if (j - i >= 2) parts += "${n[i]}-${n[j]}" else for (k in i..j) parts += "${n[k]}"
+            i = j + 1
+        }
+        return parts.joinToString(",")
+    }
+
     private fun add(out: MutableSet<Int>, from: Int, to: Int) {
         for (n in from.coerceAtLeast(1)..to.coerceAtMost(MAX)) out.add(n)
     }
@@ -72,6 +86,21 @@ data class LevelAction(val channelType: ChannelType, val number: Int, val level:
 data class StepAction(val channelType: ChannelType, val number: Int, val db: Float) : DeckAction {
     fun path() = "${channelType.path}/ch$number"
 }
+
+/**
+ * Turns the button into a fader: drag sideways on the tile to move the fader relative to where it
+ * is now (never jumps); double tap returns to unity. Used as the only action of a button.
+ */
+@Serializable
+@SerialName("fader")
+data class FaderAction(val channelType: ChannelType, val number: Int) : DeckAction {
+    fun path() = "${channelType.path}/ch$number"
+}
+
+/** Switches the app to another page (deck). */
+@Serializable
+@SerialName("page")
+data class PageAction(val deckId: String) : DeckAction
 
 /** Recalls a scene by project/scene file name, e.g. `01.Show.proj` and `02.Act1.scn`. */
 @Serializable
@@ -108,6 +137,13 @@ data class Deck(
     }
 
     fun spanOf(b: DeckButton) = b.span.coerceIn(1, columns)
+
+    /** Adds a copy of [source] (with [newId]) right after the button that has the same id. */
+    fun duplicated(source: DeckButton, newId: String, label: String = source.label): Deck {
+        val copy = source.copy(id = newId, label = label)
+        val at = buttons.indexOfFirst { it.id == source.id }
+        return copy(buttons = if (at < 0) buttons + copy else buttons.toMutableList().also { it.add(at + 1, copy) })
+    }
 }
 
 @Serializable

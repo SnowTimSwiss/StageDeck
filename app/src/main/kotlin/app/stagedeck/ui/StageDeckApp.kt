@@ -23,6 +23,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import app.stagedeck.core.ucnet.FaderScale
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalUriHandler
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -112,6 +121,9 @@ private fun ConnectScreen(vm: MainViewModel) {
                 Spacer(Modifier.height(24.dp))
                 OutlinedButton({ vm.connectDemo() }, modifier = Modifier.fillMaxWidth()) { Text("Demo-Modus (ohne Pult)") }
                 Text("Simuliertes Pult zum Ausprobieren der Oberfläche.", color = Color.Gray, fontSize = 12.sp)
+                var about by remember { mutableStateOf(false) }
+                TextButton({ about = true }) { Text("Info") }
+                if (about) AboutDialog { about = false }
             }
         }
     }
@@ -132,6 +144,9 @@ private fun DeckScreen(vm: MainViewModel) {
     var editorIsNew by remember { mutableStateOf(false) }
     var deckSettings by remember { mutableStateOf(false) }
     var backup by remember { mutableStateOf(false) }
+    var about by remember { mutableStateOf(false) }
+    val latestConfig by rememberUpdatedState(config)
+    LaunchedEffect(Unit) { vm.pageRequests.collect { id -> if (latestConfig.decks.any { it.id == id }) deckId = id } }
     val haptic = LocalHapticFeedback.current
 
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(12.dp)) {
@@ -145,6 +160,7 @@ private fun DeckScreen(vm: MainViewModel) {
             StatusBadge(status, scene)
             if (editing) TextButton({ deckSettings = true }) { Text("Seite …") }
             if (editing) TextButton({ backup = true }) { Text("Sichern") }
+            if (editing) TextButton({ about = true }) { Text("Info") }
             FilledTonalButton({ editing = !editing }) { Text(if (editing) "Fertig" else "Bearbeiten") }
             TextButton({ vm.disconnect() }) { Text("Trennen") }
         }
@@ -165,6 +181,7 @@ private fun DeckScreen(vm: MainViewModel) {
             onResize = { vm.upsertButton(deck.id, it.copy(span = deck.spanOf(it) % deck.columns + 1)) },
             onAdd = { editor = DeckButton(vm.newId(), "Neu", actions = listOf(MuteAction(listOf(ChannelSet(ChannelType.LINE, "1"))))); editorIsNew = true },
             onReorder = { vm.reorderButtons(deck.id, it) },
+            faderOf = vm::faderFlow, onFader = vm::setFader,
         )
     }
 
@@ -173,10 +190,13 @@ private fun DeckScreen(vm: MainViewModel) {
             initial = b, isNew = editorIsNew, mixer = vm.mixer, maxSpan = deck.columns,
             onSave = { vm.upsertButton(deck.id, it); editor = null },
             onDelete = { vm.deleteButton(deck.id, b.id); editor = null },
+            onDuplicate = { vm.duplicateButton(deck.id, it, it.label + " (Kopie)"); editor = null },
+            decks = config.decks,
             onDismiss = { editor = null },
         )
     }
     if (backup) BackupDialog(vm) { backup = false }
+    if (about) AboutDialog { about = false }
     if (deckSettings) DeckSettingsDialog(
         deck, canDelete = config.decks.size > 1,
         onSave = { n, c -> vm.updateDeck(deck.id, n, c); deckSettings = false },
@@ -190,6 +210,7 @@ internal fun DeckGrid(
     deck: Deck, statuses: Map<String, ButtonStatus>, editing: Boolean,
     onPress: (DeckButton, Boolean) -> Unit, onEdit: (DeckButton) -> Unit, onResize: (DeckButton) -> Unit,
     onAdd: () -> Unit, onReorder: (List<String>) -> Unit,
+    faderOf: (String) -> Flow<Float?> = { flowOf(null) }, onFader: (String, Float) -> Unit = { _, _ -> },
 ) {
     val haptic = LocalHapticFeedback.current
     // Order while dragging lives here; it is saved once the finger lifts.
@@ -215,6 +236,7 @@ internal fun DeckGrid(
                         onResize = { onResize(b) },
                         onEdit = { onEdit(b) },
                         onPress = { long -> onPress(b, long) },
+                        faderOf = faderOf, onFader = onFader,
                     )
                 }
             }
@@ -262,7 +284,7 @@ private fun caption(b: DeckButton, s: ButtonStatus, hint: Boolean): String {
                 ButtonStatus.ON -> if (pureMute) "MUTE" else "AKTIV"
                 ButtonStatus.OFF -> if (pureMute) "LIVE" else "–"
                 ButtonStatus.PARTIAL -> "TEILWEISE"
-                ButtonStatus.NEUTRAL -> if (b.actions.any { it is SceneAction }) "SZENE" else ""
+                ButtonStatus.NEUTRAL -> when { b.actions.any { it is SceneAction } -> "SZENE"; b.actions.any { it is PageAction } -> "SEITE"; else -> "" }
                 ButtonStatus.UNKNOWN -> "–"
             }
         }
@@ -274,8 +296,43 @@ private fun caption(b: DeckButton, s: ButtonStatus, hint: Boolean): String {
 private fun ButtonTile(
     b: DeckButton, status: ButtonStatus, editing: Boolean, dragging: Boolean, span: Int, height: androidx.compose.ui.unit.Dp,
     dragModifier: Modifier, onResize: () -> Unit, onEdit: () -> Unit, onPress: (Boolean) -> Unit,
+    faderOf: (String) -> Flow<Float?>, onFader: (String, Float) -> Unit,
 ) {
     val base = Color(b.color.toInt())
+    // Fader tile: the button's only action is a FaderAction -> shows the live level, drag = move relative
+    val fader = b.actions.singleOrNull() as? FaderAction
+    val levelState: State<Float?>? = fader?.let { f -> remember(f.path()) { faderOf(f.path()) }.collectAsState(null) }
+    val levelNow = rememberUpdatedState(levelState?.value)
+    val onFaderNow = rememberUpdatedState(onFader)
+    val haptic = LocalHapticFeedback.current
+    val unity = remember { FaderScale.positionAt(0.0) }
+    val faderGestures: Modifier = if (fader != null && !editing) {
+        val path = fader.path()
+        Modifier
+            .pointerInput(path) { detectTapGestures(onDoubleTap = { onFaderNow.value(path, unity) }) }
+            .pointerInput(path) {
+                var start = -1f; var travelled = 0f; var last = -1f; var sentAt = 0L; var onUnity = false
+                detectHorizontalDragGestures(
+                    onDragStart = { start = levelNow.value ?: -1f; travelled = 0f; last = start; onUnity = false },
+                    onDragEnd = { if (start >= 0f && last != start) onFaderNow.value(path, last); start = -1f },
+                    onDragCancel = { start = -1f },
+                    onHorizontalDrag = { change, dx ->
+                        change.consume()
+                        if (start < 0f) return@detectHorizontalDragGestures // position unknown (offline): do nothing
+                        travelled += dx
+                        var p = (start + travelled / size.width).coerceIn(0f, 1f) // relative: never jumps
+                        val near = kotlin.math.abs(p - unity) < 0.006f
+                        if (near) p = unity // detent at 0 dB
+                        if (near != onUnity) { onUnity = near; if (near) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                        if (p != last) {
+                            last = p
+                            if (change.uptimeMillis - sentAt >= 40) { sentAt = change.uptimeMillis; onFaderNow.value(path, p) } // ~25 updates/s
+                        }
+                    },
+                )
+            }
+    } else Modifier
+
     val shape = RoundedCornerShape(20.dp)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -327,9 +384,17 @@ private fun ButtonTile(
             .then(if (glow) Modifier.shadow(20.dp, shape, ambientColor = base, spotColor = base) else Modifier)
             .clip(shape)
             .background(Brush.verticalGradient(listOf(top, bottom)))
+            .then(
+                if (levelState == null) Modifier else Modifier.drawBehind {
+                    val l = levelState.value ?: 0f
+                    drawRect(base.copy(alpha = 0.55f), size = Size(size.width * l, size.height)) // level bar
+                    drawLine(Color.White.copy(alpha = 0.35f), Offset(size.width * unity, 0f), Offset(size.width * unity, size.height), 2f) // 0 dB marker
+                }
+            )
             .border(if (status == ButtonStatus.ON || editing) 3.dp else 2.dp, ring, shape)
             .then(
                 if (editing) Modifier.clickable(interactionSource = interaction, indication = null, onClick = onEdit)
+                else if (fader != null) faderGestures
                 else Modifier.combinedClickable(
                     interactionSource = interaction, indication = null,
                     onClick = { if (repeats) { if (!didRepeat[0]) onPress(false); didRepeat[0] = false } else if (b.holdToFire) hint = true else onPress(false) },
@@ -340,7 +405,10 @@ private fun ButtonTile(
     ) {
         if (!lit && status != ButtonStatus.UNKNOWN) // colour accent so idle buttons stay recognisable
             Box(Modifier.align(Alignment.CenterStart).fillMaxHeight(0.5f).width(6.dp).clip(RoundedCornerShape(3.dp)).background(base))
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(14.dp)) {
+        if (fader != null) Box(Modifier.fillMaxSize().padding(14.dp)) {
+            Text(b.label, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.TopStart))
+            Text(levelState?.value?.let { FaderScale.label(it) } ?: "–", fontSize = 36.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.align(Alignment.Center))
+        } else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(14.dp)) {
             Text(
                 b.label, fontSize = 28.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, lineHeight = 31.sp,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -363,6 +431,26 @@ private fun ButtonTile(
 }
 
 // ---------------------------------------------------------------------------------------------
+@Composable
+private fun AboutDialog(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?" }
+    val uri = LocalUriHandler.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("StageDeck $version") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Inoffizieller Community-Controller für PreSonus StudioLive Series III. Nicht von PreSonus / Fender Musical Instruments unterstützt oder autorisiert. Marken gehören ihren jeweiligen Inhabern.", fontSize = 14.sp)
+                Text("Mit starker KI-Unterstützung entwickelt; der Maintainer prüft und verantwortet den Code (siehe AI_DISCLOSURE.md).", fontSize = 14.sp)
+                Text("Lizenz: MIT", fontSize = 14.sp)
+                TextButton({ uri.openUri("https://github.com/SnowTimSwiss/StageDeck") }) { Text("github.com/SnowTimSwiss/StageDeck") }
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text("Schließen") } },
+    )
+}
+
 @Composable
 private fun BackupDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> if (uri != null) vm.exportTo(uri) }

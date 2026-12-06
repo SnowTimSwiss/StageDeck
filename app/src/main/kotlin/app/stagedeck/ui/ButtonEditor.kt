@@ -33,6 +33,7 @@ private val Palette = listOf(0xFF1565C0, 0xFF2E7D32, 0xFFC62828, 0xFFEF6C00, 0xF
 fun ButtonEditor(
     initial: DeckButton, isNew: Boolean, mixer: StateFlow<MixerState>, maxSpan: Int,
     onSave: (DeckButton) -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit,
+    onDuplicate: (DeckButton) -> Unit = {}, decks: List<Deck> = emptyList(),
 ) {
     var draft by remember { mutableStateOf(initial) }
 
@@ -56,7 +57,7 @@ fun ButtonEditor(
                     HorizontalDivider()
 
                     Text(if (draft.holdToFire) "Aktionen beim Gedrückt-Halten" else "Aktionen beim Antippen", style = MaterialTheme.typography.titleMedium)
-                    ActionList(draft.actions, mixer) { draft = draft.copy(actions = it) }
+                    ActionList(draft.actions, mixer, decks, onFaderAdded = { if (draft.span < 2 && maxSpan >= 2) draft = draft.copy(span = 2) }) { draft = draft.copy(actions = it) }
 
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Switch(draft.holdToFire, { draft = draft.copy(holdToFire = it) })
@@ -70,12 +71,13 @@ fun ButtonEditor(
                         HorizontalDivider()
                         Text("Beim langen Drücken (optional)", style = MaterialTheme.typography.titleMedium)
                         Text("Eine zweite Belegung: Antippen macht das Obere, langes Drücken das hier.", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
-                        ActionList(draft.longActions, mixer) { draft = draft.copy(longActions = it) }
+                        ActionList(draft.longActions, mixer, decks) { draft = draft.copy(longActions = it) }
                     }
                 }
                 HorizontalDivider()
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (!isNew) TextButton(onDelete) { Text("Taste löschen", color = MaterialTheme.colorScheme.error) }
+                    if (!isNew) TextButton({ onDuplicate(draft) }) { Text("Duplizieren") }
                     Spacer(Modifier.weight(1f))
                     TextButton(onDismiss) { Text("Abbrechen") }
                     Button({ onSave(draft) }, enabled = draft.label.isNotBlank()) { Text("Speichern") }
@@ -87,7 +89,7 @@ fun ButtonEditor(
 
 // ---------------------------------------------------------------------------------------------
 @Composable
-private fun ActionList(actions: List<DeckAction>, mixer: StateFlow<MixerState>, onChange: (List<DeckAction>) -> Unit) {
+private fun ActionList(actions: List<DeckAction>, mixer: StateFlow<MixerState>, decks: List<Deck>, onFaderAdded: () -> Unit = {}, onChange: (List<DeckAction>) -> Unit) {
     fun set(i: Int, a: DeckAction) = onChange(actions.toMutableList().also { it[i] = a })
 
     actions.forEachIndexed { i, a ->
@@ -95,7 +97,7 @@ private fun ActionList(actions: List<DeckAction>, mixer: StateFlow<MixerState>, 
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        when (a) { is MuteAction -> "Mute"; is LevelAction -> "Pegel setzen"; is StepAction -> "Pegel ändern (Schritt)"; is SceneAction -> "Szene laden" },
+                        when (a) { is MuteAction -> "Mute"; is LevelAction -> "Pegel setzen"; is StepAction -> "Pegel ändern (Schritt)"; is SceneAction -> "Szene laden"; is FaderAction -> "Fader (Ziehen)"; is PageAction -> "Seite wechseln" },
                         style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f),
                     )
                     TextButton({ onChange(actions.filterIndexed { j, _ -> j != i }) }) { Text("Entfernen", color = MaterialTheme.colorScheme.error) }
@@ -103,8 +105,13 @@ private fun ActionList(actions: List<DeckAction>, mixer: StateFlow<MixerState>, 
                 when (a) {
                     is MuteAction -> MuteActionEditor(a, mixer) { set(i, it) }
                     is LevelAction -> LevelActionEditor(a, mixer) { set(i, it) }
-                    is StepAction -> StepActionEditor(a) { set(i, it) }
+                    is StepAction -> StepActionEditor(a, mixer.value) { set(i, it) }
                     is SceneAction -> SceneActionEditor(a) { set(i, it) }
+                    is FaderAction -> {
+                        ChannelRef(a.channelType, a.number, mixer.value) { t, n -> set(i, a.copy(channelType = t, number = n)) }
+                        Text("Auf der Taste seitlich ziehen = Fader relativ bewegen (springt nie). Doppeltippen = 0 dB. Am besten mit Breite 2 oder mehr, allein auf der Taste.", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                    }
+                    is PageAction -> PageActionEditor(a, decks) { set(i, it) }
                 }
             }
         }
@@ -114,12 +121,15 @@ private fun ActionList(actions: List<DeckAction>, mixer: StateFlow<MixerState>, 
         OutlinedButton({ onChange(actions + LevelAction(ChannelType.LINE, 1, FaderScale.positionAt(0.0))) }) { Text("+ Pegel setzen") }
         OutlinedButton({ onChange(actions + StepAction(ChannelType.MAIN, 1, 1f)) }) { Text("+ Pegel ±") }
         OutlinedButton({ onChange(actions + SceneAction("", "")) }) { Text("+ Szene laden") }
+        OutlinedButton({ onChange(actions + FaderAction(ChannelType.LINE, 1)); onFaderAdded() }) { Text("+ Fader (Ziehen)") }
+        if (decks.isNotEmpty()) OutlinedButton({ onChange(actions + PageAction(decks.first().id)) }) { Text("+ Seite wechseln") }
     }
 }
 
 @Composable
 private fun MuteActionEditor(a: MuteAction, mixer: StateFlow<MixerState>, onChange: (MuteAction) -> Unit) {
     val names = mixer.value // names don't change while editing; no need to observe
+    var picking by remember { mutableStateOf<Int?>(null) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(MuteMode.TOGGLE to "Umschalten", MuteMode.MUTE to "Immer muten", MuteMode.UNMUTE to "Immer unmuten").forEach { (m, t) ->
             FilterChip(a.mode == m, { onChange(a.copy(mode = m)) }, label = { Text(t) })
@@ -134,10 +144,52 @@ private fun MuteActionEditor(a: MuteAction, mixer: StateFlow<MixerState>, onChan
                     isError = t.numbers().isEmpty())
                 Text(preview(t, names), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
             }
+            OutlinedButton({ picking = i }, Modifier.height(56.dp)) { Text("Wählen") }
             if (a.targets.size > 1) TextButton({ onChange(a.copy(targets = a.targets.filterIndexed { j, _ -> j != i })) }) { Text("✕") }
         }
     }
     TextButton({ onChange(a.copy(targets = a.targets + ChannelSet(ChannelType.LINE, ""))) }) { Text("+ weitere Kanäle / DCAs") }
+    picking?.let { i ->
+        val t = a.targets[i]
+        ChannelPicker(t.type, names, multi = true, selected = t.numbers().toSet(), onDismiss = { picking = null }) { sel ->
+            onChange(a.copy(targets = a.targets.toMutableList().also { it[i] = t.copy(spec = ChannelSpec.format(sel)) }))
+            picking = null
+        }
+    }
+}
+
+/** Pick channels by name instead of typing numbers. */
+@Composable
+private fun ChannelPicker(type: ChannelType, mixer: MixerState, multi: Boolean, selected: Set<Int>, onDismiss: () -> Unit, onOk: (Set<Int>) -> Unit) {
+    var sel by remember { mutableStateOf(selected) }
+    val count = mixer.counts[type.path] ?: 32
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(type.label + if (multi) " wählen" else " wählen (einer)") },
+        text = {
+            Column {
+                if (multi) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton({ sel = (1..count).toSet() }) { Text("Alle") }
+                    TextButton({ sel = emptySet() }) { Text("Keine") }
+                }
+                FlowRow(Modifier.verticalScroll(rememberScrollState()).heightIn(max = 360.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    (1..count).forEach { n ->
+                        val name = mixer.nameOf(type.path, n)
+                        FilterChip(n in sel, { sel = if (multi) (if (n in sel) sel - n else sel + n) else setOf(n) }, label = { Text(if (name.isNullOrBlank()) "$n" else "$n $name") })
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ onOk(sel) }, enabled = sel.isNotEmpty()) { Text("OK") } },
+        dismissButton = { TextButton(onDismiss) { Text("Abbrechen") } },
+    )
+}
+
+@Composable
+private fun PageActionEditor(a: PageAction, decks: List<Deck>, onChange: (PageAction) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        decks.forEach { d -> FilterChip(a.deckId == d.id, { onChange(a.copy(deckId = d.id)) }, label = { Text(d.name) }) }
+    }
 }
 
 private fun preview(t: ChannelSet, mixer: MixerState): String {
@@ -153,7 +205,8 @@ private fun preview(t: ChannelSet, mixer: MixerState): String {
 /** Channel type + number, shared by the level and step editors. */
 @Composable
 private fun ChannelRef(type: ChannelType, number: Int, mixer: MixerState, onChange: (ChannelType, Int) -> Unit) {
-    var text by remember { mutableStateOf(number.toString()) }
+    var text by remember(number) { mutableStateOf(number.toString()) }
+    var picking by remember { mutableStateOf(false) }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         TypeDropdown(type) { onChange(it, number) }
         OutlinedTextField(
@@ -164,7 +217,11 @@ private fun ChannelRef(type: ChannelType, number: Int, mixer: MixerState, onChan
             label = { Text("Nr.") }, singleLine = true, modifier = Modifier.width(100.dp),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = text.toIntOrNull() == null,
         )
+        OutlinedButton({ picking = true }, Modifier.height(56.dp)) { Text("Wählen") }
         mixer.nameOf(type.path, number)?.let { Text(it, color = Color.Gray) }
+    }
+    if (picking) ChannelPicker(type, mixer, multi = false, selected = setOf(number), onDismiss = { picking = false }) { sel ->
+        sel.firstOrNull()?.let { onChange(type, it) }; picking = false
     }
 }
 
@@ -190,8 +247,8 @@ private fun LevelActionEditor(a: LevelAction, mixer: StateFlow<MixerState>, onCh
 }
 
 @Composable
-private fun StepActionEditor(a: StepAction, onChange: (StepAction) -> Unit) {
-    ChannelRef(a.channelType, a.number, MixerState()) { t, n -> onChange(a.copy(channelType = t, number = n)) }
+private fun StepActionEditor(a: StepAction, mixer: MixerState, onChange: (StepAction) -> Unit) {
+    ChannelRef(a.channelType, a.number, mixer) { t, n -> onChange(a.copy(channelType = t, number = n)) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Schritt")
         listOf(-6f, -3f, -1f, 1f, 3f, 6f).forEach { d ->
