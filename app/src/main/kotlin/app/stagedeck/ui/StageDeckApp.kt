@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package app.stagedeck.ui
 
 import androidx.compose.animation.animateColorAsState
@@ -15,6 +17,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import app.stagedeck.core.ucnet.FaderScale
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -57,6 +65,8 @@ private val Dark = darkColorScheme(
 fun StageDeckApp(vm: MainViewModel) {
     MaterialTheme(colorScheme = Dark) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            val ctx = LocalContext.current
+            LaunchedEffect(Unit) { vm.messages.collect { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show() } }
             val host by vm.host.collectAsStateWithLifecycle()
             if (host == null) ConnectScreen(vm) else DeckScreen(vm)
         }
@@ -121,6 +131,7 @@ private fun DeckScreen(vm: MainViewModel) {
     var editor by remember { mutableStateOf<DeckButton?>(null) }
     var editorIsNew by remember { mutableStateOf(false) }
     var deckSettings by remember { mutableStateOf(false) }
+    var backup by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
 
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(12.dp)) {
@@ -133,6 +144,7 @@ private fun DeckScreen(vm: MainViewModel) {
             }
             StatusBadge(status, scene)
             if (editing) TextButton({ deckSettings = true }) { Text("Seite …") }
+            if (editing) TextButton({ backup = true }) { Text("Sichern") }
             FilledTonalButton({ editing = !editing }) { Text(if (editing) "Fertig" else "Bearbeiten") }
             TextButton({ vm.disconnect() }) { Text("Trennen") }
         }
@@ -143,7 +155,12 @@ private fun DeckScreen(vm: MainViewModel) {
         )
         DeckGrid(
             deck, statuses, editing,
-            onPress = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); vm.press(it) },
+            onPress = { b, long ->
+                // repeating +/- steps get a light tick, everything else a firm confirmation
+                val step = !long && b.actions.singleOrNull() is StepAction
+                haptic.performHapticFeedback(if (step) HapticFeedbackType.TextHandleMove else HapticFeedbackType.LongPress)
+                vm.press(b, long)
+            },
             onEdit = { editor = it; editorIsNew = false },
             onResize = { vm.upsertButton(deck.id, it.copy(span = deck.spanOf(it) % deck.columns + 1)) },
             onAdd = { editor = DeckButton(vm.newId(), "Neu", actions = listOf(MuteAction(listOf(ChannelSet(ChannelType.LINE, "1"))))); editorIsNew = true },
@@ -153,12 +170,13 @@ private fun DeckScreen(vm: MainViewModel) {
 
     editor?.let { b ->
         ButtonEditor(
-            initial = b, isNew = editorIsNew, mixer = vm.mixer.value, maxSpan = deck.columns, // snapshot when opened; editor needs only names
+            initial = b, isNew = editorIsNew, mixer = vm.mixer, maxSpan = deck.columns,
             onSave = { vm.upsertButton(deck.id, it); editor = null },
             onDelete = { vm.deleteButton(deck.id, b.id); editor = null },
             onDismiss = { editor = null },
         )
     }
+    if (backup) BackupDialog(vm) { backup = false }
     if (deckSettings) DeckSettingsDialog(
         deck, canDelete = config.decks.size > 1,
         onSave = { n, c -> vm.updateDeck(deck.id, n, c); deckSettings = false },
@@ -170,7 +188,7 @@ private fun DeckScreen(vm: MainViewModel) {
 @Composable
 internal fun DeckGrid(
     deck: Deck, statuses: Map<String, ButtonStatus>, editing: Boolean,
-    onPress: (DeckButton) -> Unit, onEdit: (DeckButton) -> Unit, onResize: (DeckButton) -> Unit,
+    onPress: (DeckButton, Boolean) -> Unit, onEdit: (DeckButton) -> Unit, onResize: (DeckButton) -> Unit,
     onAdd: () -> Unit, onReorder: (List<String>) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -195,7 +213,8 @@ internal fun DeckGrid(
                         b, statuses[b.id] ?: ButtonStatus.UNKNOWN, editing, dragging, deck.spanOf(b), tileH,
                         dragModifier = if (editing) Modifier.longPressDraggableHandle(onDragStopped = { onReorder(items.map { it.id }) }) else Modifier,
                         onResize = { onResize(b) },
-                        onClick = { if (editing) onEdit(b) else onPress(b) },
+                        onEdit = { onEdit(b) },
+                        onPress = { long -> onPress(b, long) },
                     )
                 }
             }
@@ -227,26 +246,52 @@ private fun StatusBadge(status: ConnectionStatus, scene: String?) {
     }
 }
 
-private fun caption(b: DeckButton, s: ButtonStatus): String {
-    val pureMute = b.actions.isNotEmpty() && b.actions.all { it is MuteAction && it.mode != MuteMode.UNMUTE }
-    return when (s) {
-        ButtonStatus.ON -> if (pureMute) "MUTE" else "AKTIV"
-        ButtonStatus.OFF -> if (pureMute) "LIVE" else "–"
-        ButtonStatus.PARTIAL -> "TEILWEISE"
-        ButtonStatus.NEUTRAL -> if (b.actions.any { it is SceneAction }) "SZENE" else ""
-        ButtonStatus.UNKNOWN -> "–"
+private fun dbText(db: Float): String {
+    val v = Math.round(db)
+    return (if (v > 0) "+$v" else if (v < 0) "−${-v}" else "0") + " dB"
+}
+
+private fun caption(b: DeckButton, s: ButtonStatus, hint: Boolean): String {
+    if (hint) return "GEDRÜCKT HALTEN"
+    val step = b.actions.singleOrNull() as? StepAction
+    val base = when {
+        step != null -> dbText(step.db)
+        else -> {
+            val pureMute = b.actions.isNotEmpty() && b.actions.all { it is MuteAction && it.mode != MuteMode.UNMUTE }
+            when (s) {
+                ButtonStatus.ON -> if (pureMute) "MUTE" else "AKTIV"
+                ButtonStatus.OFF -> if (pureMute) "LIVE" else "–"
+                ButtonStatus.PARTIAL -> "TEILWEISE"
+                ButtonStatus.NEUTRAL -> if (b.actions.any { it is SceneAction }) "SZENE" else ""
+                ButtonStatus.UNKNOWN -> "–"
+            }
+        }
     }
+    return if (b.holdToFire) (if (base.isEmpty() || base == "–") "HALTEN" else "$base · HALTEN") else base
 }
 
 @Composable
 private fun ButtonTile(
     b: DeckButton, status: ButtonStatus, editing: Boolean, dragging: Boolean, span: Int, height: androidx.compose.ui.unit.Dp,
-    dragModifier: Modifier, onResize: () -> Unit, onClick: () -> Unit,
+    dragModifier: Modifier, onResize: () -> Unit, onEdit: () -> Unit, onPress: (Boolean) -> Unit,
 ) {
     val base = Color(b.color.toInt())
     val shape = RoundedCornerShape(20.dp)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    var hint by remember { mutableStateOf(false) } // "hold to fire" buttons: a tap only explains
+    LaunchedEffect(hint) { if (hint) { kotlinx.coroutines.delay(1500); hint = false } }
+    // single +/- step button (e.g. main fader): a tap = one step on release; holding repeats after 400 ms
+    val repeats = !editing && !b.holdToFire && b.longActions.isEmpty() && b.actions.singleOrNull() is StepAction
+    val didRepeat = remember { booleanArrayOf(false) }
+    LaunchedEffect(pressed, repeats) {
+        if (repeats && pressed) {
+            didRepeat[0] = false
+            kotlinx.coroutines.delay(400)
+            didRepeat[0] = true
+            while (true) { onPress(false); kotlinx.coroutines.delay(110) }
+        }
+    }
     val scale by animateFloatAsState(if (dragging) 1.06f else if (pressed) 0.94f else 1f, spring(stiffness = Spring.StiffnessMedium), label = "press")
 
     val top by animateColorAsState(
@@ -283,7 +328,14 @@ private fun ButtonTile(
             .clip(shape)
             .background(Brush.verticalGradient(listOf(top, bottom)))
             .border(if (status == ButtonStatus.ON || editing) 3.dp else 2.dp, ring, shape)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            .then(
+                if (editing) Modifier.clickable(interactionSource = interaction, indication = null, onClick = onEdit)
+                else Modifier.combinedClickable(
+                    interactionSource = interaction, indication = null,
+                    onClick = { if (repeats) { if (!didRepeat[0]) onPress(false); didRepeat[0] = false } else if (b.holdToFire) hint = true else onPress(false) },
+                    onLongClick = if (b.holdToFire || b.longActions.isNotEmpty()) ({ onPress(true) }) else null,
+                )
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (!lit && status != ButtonStatus.UNKNOWN) // colour accent so idle buttons stay recognisable
@@ -294,7 +346,7 @@ private fun ButtonTile(
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = when { lit -> Color.White; status == ButtonStatus.UNKNOWN -> Color(0xFF6E6E76); else -> Color(0xFFE6E6EA) },
             )
-            val c = caption(b, status)
+            val c = caption(b, status, hint)
             if (c.isNotEmpty()) Text(
                 c, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp,
                 color = if (lit) Color.White else Color(0xFF9A9AA3),
@@ -311,6 +363,24 @@ private fun ButtonTile(
 }
 
 // ---------------------------------------------------------------------------------------------
+@Composable
+private fun BackupDialog(vm: MainViewModel, onDismiss: () -> Unit) {
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> if (uri != null) vm.exportTo(uri) }
+    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.importFrom(uri) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Seiten sichern") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Alle Seiten und Tasten als Datei speichern – oder eine Sicherung laden. Beim Laden werden die aktuellen Seiten ersetzt (eine Kopie bleibt im App-Speicher).", fontSize = 14.sp)
+                OutlinedButton({ export.launch("stagedeck-seiten.json"); onDismiss() }, Modifier.fillMaxWidth()) { Text("Als Datei sichern …") }
+                OutlinedButton({ import.launch(arrayOf("*/*")); onDismiss() }, Modifier.fillMaxWidth()) { Text("Sicherung laden …") }
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text("Schließen") } },
+    )
+}
+
 @Composable
 private fun DeckSettingsDialog(deck: Deck, canDelete: Boolean, onSave: (String, Int) -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf(deck.name) }

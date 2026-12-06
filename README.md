@@ -10,7 +10,7 @@ groups of channels or DCAs in one tap, with state shown live from the console.
 > community; use at your own risk.
 >
 > **Built with heavy AI assistance** – see [AI_DISCLOSURE.md](AI_DISCLOSURE.md).
-> **Not yet tested on real hardware.** Test before any live show.
+> **Test before any live show** – see the hardware status below.
 
 ## About this project
 
@@ -21,18 +21,25 @@ StageDeck is a **small hobby project, built for my own theatre setup**. It is on
 (repository, releases, everything) – just open an issue and let's talk. Contributing regularly is
 also welcome; no formalities.
 
-## Status: Phase 1 (MVP)
+## Features (v0.2)
 
-- Auto-discovery of the console (UDP broadcast, port 47809) and manual IP
-- Live mute state and channel names from the console (changes on the desk show up immediately)
-- Configurable button grids, several pages; **drag & drop** to arrange and **resizable** (wide) buttons
-  - one button = any set of channels/DCAs, e.g. `5, 15, 20-25`
-  - toggle / always-mute / always-unmute, several actions per button (macros)
-  - recall a scene (project + scene file name)
-  - status colour/ring comes from the *real* console state (on / off / partially / unknown)
-- Edit mode is separate from play mode, so nothing changes by accident during a show
+**Simple by default** – make a button, pick channels (`1,2-5,7`), tap it. **Powerful when needed:**
 
-Planned later: audio presets (Phase 2), full mixer (Phase 3).
+- Auto-discovery of the console (UDP broadcast) or manual IP; live state from the desk (changes on the console show up immediately)
+- Pages of buttons; **drag & drop** to arrange, resizable (wide) buttons; edit mode is separate from play mode
+- **Mute** any set of channels / DCAs / busses together (toggle, always mute, always unmute); several actions per button (macros)
+- **Fader levels**: set a channel to a stored level (taken live from the console), optionally **faded** over 1–10 s.
+  Two buttons for the same channel work like a switch (e.g. two people sharing a mic) and show which level is active
+- **Level steps**: +/- dB buttons (e.g. main fader); hold to repeat
+- **Long press = second action**, or **hold-to-fire** protection for risky buttons (scene recall, "mute all")
+- Scene recall (project + scene file name)
+- Backup / restore all pages as a file
+- Demo mode (simulated console) to try the UI without a mixer
+
+Planned: pick scenes from a list read from the console, audio presets (EQ/FX), full mixer view.
+
+> **Hardware status:** basic connection and muting were tested by the author on a StudioLive 32SC.
+> Levels, fades, steps and scene recall are newer and **not yet verified on hardware** – test before a show.
 
 ## Tech
 

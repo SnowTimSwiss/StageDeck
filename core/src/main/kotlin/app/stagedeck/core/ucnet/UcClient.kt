@@ -42,6 +42,7 @@ class UcClient(
 
     private val outbound = Channel<ByteArray>(Channel.UNLIMITED)
     private var job: Job? = null
+    private val fades = java.util.concurrent.ConcurrentHashMap<String, Job>()
 
     override fun start() {
         if (job?.isActive == true) return
@@ -65,6 +66,7 @@ class UcClient(
     }
 
     override fun stop() {
+        cancelFades()
         job?.cancel()
         job = null
         _status.value = ConnectionStatus.DISCONNECTED
@@ -75,6 +77,34 @@ class UcClient(
         val key = "$channelPath/mute"
         _state.update { it.copy(mutes = it.mutes + (key to muted)) }
         outbound.trySend(Ucnet.encode("PV", key.toByteArray(Charsets.US_ASCII) + byteArrayOf(0, 0, 0) + floatLe(if (muted) 1f else 0f)))
+    }
+
+    override fun setLevel(channelPath: String, level: Float, fadeMs: Int) {
+        fades.remove(channelPath)?.cancel()
+        val target = level.coerceIn(0f, 1f)
+        val from = _state.value.faderOf(channelPath)
+        if (fadeMs <= 0 || from == null || from == target) {
+            sendLevel(channelPath, target)
+        } else {
+            fades[channelPath] = scope.launchFade(from, target, fadeMs) { sendLevel(channelPath, it) }
+        }
+    }
+
+    override fun stepLevel(channelPath: String, db: Float) {
+        val from = _state.value.faderOf(channelPath) ?: return // unknown position: do nothing rather than guess
+        fades.remove(channelPath)?.cancel()
+        sendLevel(channelPath, FaderScale.step(from, db))
+    }
+
+    private fun sendLevel(channelPath: String, level: Float) {
+        val key = "$channelPath/volume"
+        _state.update { it.copy(faders = it.faders + (key to level)) }
+        outbound.trySend(Ucnet.encode("PV", key.toByteArray(Charsets.US_ASCII) + byteArrayOf(0, 0, 0) + floatLe(level)))
+    }
+
+    private fun cancelFades() {
+        fades.values.forEach { it.cancel() }
+        fades.clear()
     }
 
     /** Recalls a scene of a project, e.g. `01.Show.proj` / `02.Act1.scn`. */
@@ -98,6 +128,7 @@ class UcClient(
             socket.keepAlive = true
             socket.soTimeout = 1000
             socket.connect(InetSocketAddress(host, port), 3000)
+            cancelFades()
             _state.value = MixerState()
             val reducer = StateReducer()
             while (outbound.tryReceive().isSuccess) { /* drop commands queued while offline */ }

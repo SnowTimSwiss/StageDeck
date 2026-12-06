@@ -34,7 +34,7 @@ class DeckGridTest {
             Box(Modifier.size(1280.dp, 700.dp)) {
                 DeckGrid(
                     deck, deck.buttons.associate { it.id to ButtonStatus.OFF }, editing,
-                    onPress = { pressed += it.id }, onEdit = { edited += it.id }, onResize = { resized += it.id },
+                    onPress = { b, long -> pressed += (if (long) "L:" else "") + b.id }, onEdit = { edited += it.id }, onResize = { resized += it.id },
                     onAdd = {}, onReorder = { reordered = it },
                 )
             }
@@ -88,11 +88,62 @@ class DeckGridTest {
         val wide = deck.copy(buttons = listOf(DeckButton("w", "Wide", span = 2), DeckButton("n", "N")))
         rule.setContent {
             MaterialTheme { Box(Modifier.size(1280.dp, 700.dp)) {
-                DeckGrid(wide, emptyMap(), false, {}, {}, {}, {}, {})
+                DeckGrid(wide, emptyMap(), false, { _, _ -> }, {}, {}, {}, {})
             } }
         }
         val w = rule.onNodeWithText("Wide").fetchSemanticsNode().boundsInRoot.width
         val n = rule.onNodeWithText("N").fetchSemanticsNode().boundsInRoot.width
         assertEquals("span 2 ≈ 2 cells + gap", true, w > n * 1.9f && w < n * 2.3f)
+    }
+
+    // ---- gestures in play mode ---------------------------------------------------------------
+    private fun showWith(vararg buttons: DeckButton) {
+        val d = deck.copy(buttons = buttons.toList())
+        rule.setContent {
+            MaterialTheme { Box(Modifier.size(1280.dp, 700.dp)) {
+                DeckGrid(d, emptyMap(), false, { b, long -> pressed += (if (long) "L:" else "") + b.id }, {}, {}, {}, {})
+            } }
+        }
+    }
+
+    @Test fun longPressRunsSecondaryActionsTapRunsPrimary() {
+        showWith(DeckButton("a", "Alpha", actions = listOf(SceneAction("p", "s")), longActions = listOf(SceneAction("p", "t"))))
+        rule.onNodeWithText("Alpha").performClick()
+        rule.onNodeWithText("Alpha").performTouchInput { longClick() }
+        assertEquals(listOf("a", "L:a"), pressed)
+    }
+
+    @Test fun holdToFireButtonOnlyShowsHintOnTap() {
+        showWith(DeckButton("h", "Danger", actions = listOf(SceneAction("p", "s")), holdToFire = true))
+        rule.onNodeWithText("Danger").performClick()
+        assertEquals(emptyList<String>(), pressed)
+        rule.onNodeWithText("GEDRÜCKT HALTEN").assertExists()
+        rule.onNodeWithText("Danger").performTouchInput { longClick() }
+        assertEquals(listOf("L:h"), pressed)
+    }
+
+    @Test fun plainButtonTreatsLongPressAsTap() { // no long action defined: holding then releasing still triggers it once
+        showWith(DeckButton("p", "Plain", actions = listOf(SceneAction("p", "s"))))
+        rule.onNodeWithText("Plain").performTouchInput { longClick() }
+        assertEquals(listOf("p"), pressed)
+    }
+
+    @Test fun stepButtonFiresOnceOnTapAndRepeatsWhileHeld() {
+        val step = DeckButton("s", "Main +", actions = listOf(StepAction(ChannelType.MAIN, 1, 1f)))
+        showWith(step)
+        rule.onNodeWithText("Main +").performClick()
+        rule.waitForIdle()
+        assertEquals("a tap is exactly one step", listOf("s"), pressed)
+
+        pressed.clear()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("Main +").performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(1200)
+        rule.onNodeWithText("Main +").performTouchInput { up() }
+        rule.mainClock.advanceTimeBy(500)
+        val n = pressed.size
+        assertEquals("held ~1.2 s: first step + repeats after 400 ms (every 110 ms)", true, n in 6..12)
+        rule.mainClock.advanceTimeBy(1000)
+        assertEquals("stops after release", n, pressed.size)
     }
 }

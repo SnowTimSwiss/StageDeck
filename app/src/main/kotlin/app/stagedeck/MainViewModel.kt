@@ -5,10 +5,12 @@ import android.content.Context
 import android.net.wifi.WifiManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import android.net.Uri
 import app.stagedeck.core.deck.*
 import app.stagedeck.core.ucnet.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.io.File
@@ -121,12 +123,52 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- actions ---------------------------------------------------------------------------
-    fun press(button: DeckButton) {
+    /**
+     * Runs a tap ([long] = false) or long press of [button].
+     * With "hold to fire" only the long press runs the button's actions.
+     */
+    fun press(button: DeckButton, long: Boolean = false) {
+        val actions = when {
+            button.holdToFire -> if (long) button.actions else return
+            long -> button.longActions
+            else -> button.actions
+        }
         val c = client.value ?: return
         if (status.value != ConnectionStatus.CONNECTED) return
-        for (cmd in ButtonLogic.plan(button, mixer.value)) when (cmd) {
+        for (cmd in ButtonLogic.plan(actions, mixer.value)) when (cmd) {
             is Command.SetMute -> c.setMute(cmd.channelPath, cmd.muted)
+            is Command.SetLevel -> c.setLevel(cmd.channelPath, cmd.level, cmd.fadeMs)
+            is Command.StepLevel -> c.stepLevel(cmd.channelPath, cmd.db)
             is Command.RecallScene -> c.recallScene(cmd.project, cmd.scene)
+        }
+    }
+
+    // ---- backup ----------------------------------------------------------------------------
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** Short user-facing results (export/import), shown as toasts. */
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    fun exportTo(uri: Uri) {
+        val text = repo.encode(_config.value)
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = runCatching {
+                getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
+            }.isSuccess
+            _messages.emit(if (ok) "Seiten gesichert" else "Sichern fehlgeschlagen")
+        }
+    }
+
+    fun importFrom(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val text = runCatching {
+                getApplication<Application>().contentResolver.openInputStream(uri)!!.use { it.readBytes() }.takeIf { it.size <= 2_000_000 }?.decodeToString()
+            }.getOrNull()
+            val cfg = text?.let { repo.decode(it) }
+            if (cfg == null) { _messages.emit("Das ist keine gültige StageDeck-Sicherung"); return@launch }
+            // keep what was there until now, just in case
+            DeckRepository(File(getApplication<Application>().filesDir, "decks.backup.json")).save(_config.value)
+            edit { cfg }
+            _messages.emit("${cfg.decks.size} Seite(n) importiert")
         }
     }
 

@@ -59,6 +59,20 @@ data class MuteAction(val targets: List<ChannelSet>, val mode: MuteMode = MuteMo
     fun paths(): List<String> = targets.flatMap { it.paths() }.distinct()
 }
 
+/** Moves one fader to [level] (fader position 0..1, taken from the console), optionally faded over [fadeMs]. */
+@Serializable
+@SerialName("level")
+data class LevelAction(val channelType: ChannelType, val number: Int, val level: Float, val fadeMs: Int = 0) : DeckAction {
+    fun path() = "${channelType.path}/ch$number"
+}
+
+/** Moves one fader up/down by [db] (approximate) from wherever it is now. */
+@Serializable
+@SerialName("step")
+data class StepAction(val channelType: ChannelType, val number: Int, val db: Float) : DeckAction {
+    fun path() = "${channelType.path}/ch$number"
+}
+
 /** Recalls a scene by project/scene file name, e.g. `01.Show.proj` and `02.Act1.scn`. */
 @Serializable
 @SerialName("scene")
@@ -71,6 +85,10 @@ data class DeckButton(
     /** ARGB. */
     val color: Long = 0xFF2E7D32,
     val actions: List<DeckAction> = emptyList(),
+    /** Optional second set of actions, run on a long press. */
+    val longActions: List<DeckAction> = emptyList(),
+    /** Safety: a tap only shows a hint; [actions] run only on a long press. */
+    val holdToFire: Boolean = false,
     /** Width in grid columns (1 = normal). Clamped to the deck's column count when shown. */
     val span: Int = 1,
 )

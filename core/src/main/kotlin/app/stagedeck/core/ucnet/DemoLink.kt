@@ -31,7 +31,12 @@ class DemoLink(private val scope: CoroutineScope) : MixerLink {
         val nm = HashMap<String, String>()
         names.forEachIndexed { i, n -> nm["line/ch${i + 1}/username"] = n; mutes["line/ch${i + 1}/mute"] = i >= 16 }
         dcas.forEachIndexed { i, n -> nm["filtergroup/ch${i + 1}/username"] = n; mutes["filtergroup/ch${i + 1}/mute"] = false }
-        return MixerState(mutes = mutes, names = nm, counts = mapOf("line" to 32, "filtergroup" to 8), project = "Demo.proj", scene = "Demo-Szene")
+        val faders = HashMap<String, Float>()
+        val unity = FaderScale.positionAt(0.0)
+        for (i in 1..32) faders["line/ch$i/volume"] = unity
+        for (i in 1..8) faders["filtergroup/ch$i/volume"] = unity
+        faders["main/ch1/volume"] = unity
+        return MixerState(mutes = mutes, faders = faders, names = nm, counts = mapOf("line" to 32, "filtergroup" to 8), project = "Demo.proj", scene = "Demo-Szene")
     }
 
     override fun start() {
@@ -52,6 +57,21 @@ class DemoLink(private val scope: CoroutineScope) : MixerLink {
 
     override fun setMute(channelPath: String, muted: Boolean) {
         _state.update { it.copy(mutes = it.mutes + ("$channelPath/mute" to muted)) }
+    }
+
+    private val fades = HashMap<String, Job>()
+
+    override fun setLevel(channelPath: String, level: Float, fadeMs: Int) {
+        fades.remove(channelPath)?.cancel()
+        val to = level.coerceIn(0f, 1f)
+        val from = _state.value.faderOf(channelPath)
+        fun apply(v: Float) = _state.update { it.copy(faders = it.faders + ("$channelPath/volume" to v)) }
+        if (fadeMs <= 0 || from == null) apply(to) else fades[channelPath] = scope.launchFade(from, to, fadeMs, ::apply)
+    }
+
+    override fun stepLevel(channelPath: String, db: Float) {
+        val from = _state.value.faderOf(channelPath) ?: return
+        setLevel(channelPath, FaderScale.step(from, db), 0)
     }
 
     override fun recallScene(projectFile: String, sceneFile: String) {

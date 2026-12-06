@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+
 package app.stagedeck.ui
 
 import androidx.compose.foundation.background
@@ -6,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -13,23 +16,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.stagedeck.core.deck.*
+import app.stagedeck.core.ucnet.FaderScale
 import app.stagedeck.core.ucnet.MixerState
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 private val Palette = listOf(0xFF1565C0, 0xFF2E7D32, 0xFFC62828, 0xFFEF6C00, 0xFF6A1B9A, 0xFF00838F, 0xFFAD1457, 0xFF546E7A)
-    .map { it and 0xFFFFFFFF }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ButtonEditor(
-    initial: DeckButton, isNew: Boolean, mixer: MixerState, maxSpan: Int,
+    initial: DeckButton, isNew: Boolean, mixer: StateFlow<MixerState>, maxSpan: Int,
     onSave: (DeckButton) -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit,
 ) {
     var draft by remember { mutableStateOf(initial) }
-    fun setAction(i: Int, a: DeckAction) { draft = draft.copy(actions = draft.actions.toMutableList().also { it[i] = a }) }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp), shape = MaterialTheme.shapes.large) {
@@ -40,9 +45,8 @@ fun ButtonEditor(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Farbe")
                         Palette.forEach { c ->
-                            val sel = draft.color == c
                             Box(Modifier.size(40.dp).clip(CircleShape).background(Color(c.toInt()))
-                                .border(if (sel) 3.dp else 0.dp, Color.White, CircleShape).clickable { draft = draft.copy(color = c) })
+                                .border(if (draft.color == c) 3.dp else 0.dp, Color.White, CircleShape).clickable { draft = draft.copy(color = c) })
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -50,23 +54,23 @@ fun ButtonEditor(
                         (1..maxSpan).forEach { n -> FilterChip(draft.span.coerceAtMost(maxSpan) == n, { draft = draft.copy(span = n) }, label = { Text("$n") }) }
                     }
                     HorizontalDivider()
-                    draft.actions.forEachIndexed { i, a ->
-                        OutlinedCard(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(if (a is MuteAction) "Aktion ${i + 1}: Mute" else "Aktion ${i + 1}: Szene laden", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                                    TextButton({ draft = draft.copy(actions = draft.actions.filterIndexed { j, _ -> j != i }) }) { Text("Entfernen", color = MaterialTheme.colorScheme.error) }
-                                }
-                                when (a) {
-                                    is MuteAction -> MuteActionEditor(a, mixer) { setAction(i, it) }
-                                    is SceneAction -> SceneActionEditor(a) { setAction(i, it) }
-                                }
-                            }
+
+                    Text(if (draft.holdToFire) "Aktionen beim Gedrückt-Halten" else "Aktionen beim Antippen", style = MaterialTheme.typography.titleMedium)
+                    ActionList(draft.actions, mixer) { draft = draft.copy(actions = it) }
+
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Switch(draft.holdToFire, { draft = draft.copy(holdToFire = it) })
+                        Column {
+                            Text("Nur durch Gedrückt-Halten auslösen")
+                            Text("Schutz vor versehentlichem Tippen, z. B. für Szenen oder „Alles muten“", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton({ draft = draft.copy(actions = draft.actions + MuteAction(listOf(ChannelSet(ChannelType.LINE, "1")))) }) { Text("+ Mute-Aktion") }
-                        OutlinedButton({ draft = draft.copy(actions = draft.actions + SceneAction("", "")) }) { Text("+ Szene laden") }
+
+                    if (!draft.holdToFire) {
+                        HorizontalDivider()
+                        Text("Beim langen Drücken (optional)", style = MaterialTheme.typography.titleMedium)
+                        Text("Eine zweite Belegung: Antippen macht das Obere, langes Drücken das hier.", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                        ActionList(draft.longActions, mixer) { draft = draft.copy(longActions = it) }
                     }
                 }
                 HorizontalDivider()
@@ -81,8 +85,41 @@ fun ButtonEditor(
     }
 }
 
+// ---------------------------------------------------------------------------------------------
 @Composable
-private fun MuteActionEditor(a: MuteAction, mixer: MixerState, onChange: (MuteAction) -> Unit) {
+private fun ActionList(actions: List<DeckAction>, mixer: StateFlow<MixerState>, onChange: (List<DeckAction>) -> Unit) {
+    fun set(i: Int, a: DeckAction) = onChange(actions.toMutableList().also { it[i] = a })
+
+    actions.forEachIndexed { i, a ->
+        OutlinedCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        when (a) { is MuteAction -> "Mute"; is LevelAction -> "Pegel setzen"; is StepAction -> "Pegel ändern (Schritt)"; is SceneAction -> "Szene laden" },
+                        style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f),
+                    )
+                    TextButton({ onChange(actions.filterIndexed { j, _ -> j != i }) }) { Text("Entfernen", color = MaterialTheme.colorScheme.error) }
+                }
+                when (a) {
+                    is MuteAction -> MuteActionEditor(a, mixer) { set(i, it) }
+                    is LevelAction -> LevelActionEditor(a, mixer) { set(i, it) }
+                    is StepAction -> StepActionEditor(a) { set(i, it) }
+                    is SceneAction -> SceneActionEditor(a) { set(i, it) }
+                }
+            }
+        }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OutlinedButton({ onChange(actions + MuteAction(listOf(ChannelSet(ChannelType.LINE, "1")))) }) { Text("+ Mute") }
+        OutlinedButton({ onChange(actions + LevelAction(ChannelType.LINE, 1, FaderScale.positionAt(0.0))) }) { Text("+ Pegel setzen") }
+        OutlinedButton({ onChange(actions + StepAction(ChannelType.MAIN, 1, 1f)) }) { Text("+ Pegel ±") }
+        OutlinedButton({ onChange(actions + SceneAction("", "")) }) { Text("+ Szene laden") }
+    }
+}
+
+@Composable
+private fun MuteActionEditor(a: MuteAction, mixer: StateFlow<MixerState>, onChange: (MuteAction) -> Unit) {
+    val names = mixer.value // names don't change while editing; no need to observe
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(MuteMode.TOGGLE to "Umschalten", MuteMode.MUTE to "Immer muten", MuteMode.UNMUTE to "Immer unmuten").forEach { (m, t) ->
             FilterChip(a.mode == m, { onChange(a.copy(mode = m)) }, label = { Text(t) })
@@ -93,9 +130,9 @@ private fun MuteActionEditor(a: MuteAction, mixer: MixerState, onChange: (MuteAc
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
             TypeDropdown(t.type) { set(t.copy(type = it)) }
             Column(Modifier.weight(1f)) {
-                OutlinedTextField(t.spec, { set(t.copy(spec = it)) }, label = { Text("Nummern, z. B. 5, 15, 20-25") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                OutlinedTextField(t.spec, { set(t.copy(spec = it)) }, label = { Text("Nummern, z. B. 1,2-5,7") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                     isError = t.numbers().isEmpty())
-                Text(preview(t, mixer), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                Text(preview(t, names), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
             }
             if (a.targets.size > 1) TextButton({ onChange(a.copy(targets = a.targets.filterIndexed { j, _ -> j != i })) }) { Text("✕") }
         }
@@ -111,6 +148,57 @@ private fun preview(t: ChannelSet, mixer: MixerState): String {
     val more = if (nums.size > 8) " … (+${nums.size - 8})" else ""
     val warn = if (max != null && nums.any { it > max }) "  ⚠ Pult hat nur $max" else ""
     return "${nums.size}×: $shown$more$warn"
+}
+
+/** Channel type + number, shared by the level and step editors. */
+@Composable
+private fun ChannelRef(type: ChannelType, number: Int, mixer: MixerState, onChange: (ChannelType, Int) -> Unit) {
+    var text by remember { mutableStateOf(number.toString()) }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        TypeDropdown(type) { onChange(it, number) }
+        OutlinedTextField(
+            text, { v ->
+                text = v.filter { it.isDigit() }.take(3)
+                text.toIntOrNull()?.let { onChange(type, it.coerceIn(1, ChannelSpec.MAX)) }
+            },
+            label = { Text("Nr.") }, singleLine = true, modifier = Modifier.width(100.dp),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = text.toIntOrNull() == null,
+        )
+        mixer.nameOf(type.path, number)?.let { Text(it, color = Color.Gray) }
+    }
+}
+
+@Composable
+private fun LevelActionEditor(a: LevelAction, mixer: StateFlow<MixerState>, onChange: (LevelAction) -> Unit) {
+    val current by remember(a.channelType, a.number) { mixer.map { it.faderOf(a.path()) }.distinctUntilChanged() }
+        .collectAsState(mixer.value.faderOf(a.path()))
+    ChannelRef(a.channelType, a.number, mixer.value) { t, n -> onChange(a.copy(channelType = t, number = n)) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Slider(a.level, { onChange(a.copy(level = it)) }, Modifier.weight(1f))
+        Text(FaderScale.label(a.level), Modifier.width(90.dp))
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button({ current?.let { onChange(a.copy(level = it)) } }, enabled = current != null) { Text("Pult-Wert übernehmen") }
+        Text(current?.let { "Pult jetzt: ${FaderScale.label(it)}" } ?: "Pult-Wert unbekannt (nicht verbunden?)", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Überblenden")
+        listOf(0 to "Sofort", 1000 to "1 s", 3000 to "3 s", 10000 to "10 s").forEach { (ms, t) ->
+            FilterChip(a.fadeMs == ms, { onChange(a.copy(fadeMs = ms)) }, label = { Text(t) })
+        }
+    }
+}
+
+@Composable
+private fun StepActionEditor(a: StepAction, onChange: (StepAction) -> Unit) {
+    ChannelRef(a.channelType, a.number, MixerState()) { t, n -> onChange(a.copy(channelType = t, number = n)) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Schritt")
+        listOf(-6f, -3f, -1f, 1f, 3f, 6f).forEach { d ->
+            FilterChip(a.db == d, { onChange(a.copy(db = d)) }, label = { Text((if (d > 0) "+" else "−") + Math.abs(d).toInt() + " dB") })
+        }
+    }
+    Text("Gedrückt halten wiederholt den Schritt. Die dB-Werte sind ungefähr.", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
 }
 
 @Composable

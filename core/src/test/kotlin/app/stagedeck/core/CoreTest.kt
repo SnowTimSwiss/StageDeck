@@ -125,9 +125,9 @@ class CoreTest {
 
     @Test fun toggleMutesAllUnlessAllMuted() {
         val mixed = MixerState(mutes = mapOf("line/ch1/mute" to true, "line/ch2/mute" to false))
-        assertTrue(ButtonLogic.plan(group, mixed).all { it is Command.SetMute && it.muted })
+        assertTrue(ButtonLogic.plan(group.actions, mixed).all { it is Command.SetMute && it.muted })
         val all = MixerState(mutes = mapOf("line/ch1/mute" to true, "line/ch2/mute" to true))
-        assertTrue(ButtonLogic.plan(group, all).all { it is Command.SetMute && !it.muted })
+        assertTrue(ButtonLogic.plan(group.actions, all).all { it is Command.SetMute && !it.muted })
     }
 
     @Test fun statusReflectsConsole() {
