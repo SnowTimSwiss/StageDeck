@@ -37,6 +37,7 @@ also welcome; no formalities.
 - Scene recall (project + scene file name)
 - English UI with German translation (follows the device language); About screen with version, license and AI note
 - Keeps Wi-Fi in low-latency mode while the app runs
+- **Lock** (show mode): hides Edit and Disconnect so nobody rebuilds a page mid-show; long-press the lock to unlock
 - Backup / restore all pages as a file
 - Demo mode (simulated console) to try the UI without a mixer
 

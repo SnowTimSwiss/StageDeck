@@ -111,4 +111,7 @@
     <string name="ct_sub">Subgroup</string>
     <string name="ct_main">Main</string>
     <string name="ct_dca">DCA</string>
+    <string name="lock">Lock</string>
+    <string name="locked">Locked</string>
+    <string name="unlock_hint">Hold to unlock</string>
 </resources>

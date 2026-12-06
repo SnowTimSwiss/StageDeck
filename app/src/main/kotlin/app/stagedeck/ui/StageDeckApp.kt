@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import app.stagedeck.core.ucnet.FaderScale
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.res.stringResource
+import androidx.compose.runtime.saveable.rememberSaveable
 import app.stagedeck.R
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.draw.drawBehind
@@ -144,6 +145,7 @@ private fun DeckScreen(vm: MainViewModel) {
     var deckId by remember { mutableStateOf(config.decks.first().id) }
     val deck = config.decks.firstOrNull { it.id == deckId } ?: config.decks.first()
     var editing by remember { mutableStateOf(false) }
+    var locked by rememberSaveable { mutableStateOf(false) } // show mode: no editing / disconnecting by accident
     var editor by remember { mutableStateOf<DeckButton?>(null) }
     var editorIsNew by remember { mutableStateOf(false) }
     var deckSettings by remember { mutableStateOf(false) }
@@ -165,8 +167,21 @@ private fun DeckScreen(vm: MainViewModel) {
             if (editing) TextButton({ deckSettings = true }) { Text(stringResource(R.string.page_dots)) }
             if (editing) TextButton({ backup = true }) { Text(stringResource(R.string.backup)) }
             if (editing) TextButton({ about = true }) { Text(stringResource(R.string.about)) }
-            FilledTonalButton({ editing = !editing }) { Text(if (editing) stringResource(R.string.done) else stringResource(R.string.edit)) }
-            TextButton({ vm.disconnect() }) { Text(stringResource(R.string.disconnect)) }
+            if (locked) {
+                var tipped by remember { mutableStateOf(false) }
+                LaunchedEffect(tipped) { if (tipped) { kotlinx.coroutines.delay(1500); tipped = false } }
+                Text(
+                    if (tipped) stringResource(R.string.unlock_hint) else "🔒 " + stringResource(R.string.locked),
+                    Modifier.clip(RoundedCornerShape(12.dp))
+                        .combinedClickable(onClick = { tipped = true }, onLongClick = { locked = false; haptic.performHapticFeedback(HapticFeedbackType.LongPress) })
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    color = Color.Gray, fontSize = 14.sp,
+                )
+            } else {
+                FilledTonalButton({ editing = !editing }) { Text(if (editing) stringResource(R.string.done) else stringResource(R.string.edit)) }
+                if (!editing) TextButton({ locked = true; haptic.performHapticFeedback(HapticFeedbackType.LongPress) }) { Text(stringResource(R.string.lock)) }
+                TextButton({ vm.disconnect() }) { Text(stringResource(R.string.disconnect)) }
+            }
         }
         Spacer(Modifier.height(8.dp))
         if (editing) Text(
