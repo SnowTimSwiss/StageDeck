@@ -114,6 +114,11 @@ class CoreTest {
         assertEquals(listOf(5, 15, 20, 21, 22, 23, 24, 25), ChannelSpec.parse("5, 15, 20-25"))
         assertEquals(listOf(3, 4), ChannelSpec.parse("4-3 ; x 3"))
         assertEquals(emptyList(), ChannelSpec.parse("0, abc"))
+        val expected = listOf(1, 2, 3, 4, 5, 7)
+        assertEquals(expected, ChannelSpec.parse("1,2-5,7"))
+        assertEquals(expected, ChannelSpec.parse("1, 2 - 5, 7"))
+        assertEquals(expected, ChannelSpec.parse("1 2–5 7"))
+        assertEquals(listOf(1, 5), ChannelSpec.parse("1,5"))
     }
 
     private val group = DeckButton("g", "G", actions = listOf(MuteAction(listOf(ChannelSet(ChannelType.LINE, "1-2")))))

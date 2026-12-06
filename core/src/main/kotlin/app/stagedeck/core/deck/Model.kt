@@ -29,7 +29,9 @@ object ChannelSpec {
     /** Parses `5, 15, 20-25` (comma/semicolon/space separated). Invalid parts are ignored. */
     fun parse(spec: String): List<Int> {
         val out = sortedSetOf<Int>()
-        for (part in spec.split(',', ';', ' ').map { it.trim() }.filter { it.isNotEmpty() }) {
+        // "2 - 5", "2 – 5" (en dash) and "2-5" all mean the range 2..5
+        val normalized = spec.replace(Regex("\\s*[-–—]\\s*"), "-")
+        for (part in normalized.split(',', ';', ' ').map { it.trim() }.filter { it.isNotEmpty() }) {
             val bounds = part.split('-').map { it.trim().toIntOrNull() }
             when {
                 bounds.size == 1 && bounds[0] != null -> add(out, bounds[0]!!, bounds[0]!!)
